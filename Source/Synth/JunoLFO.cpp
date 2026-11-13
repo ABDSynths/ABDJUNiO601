@@ -65,7 +65,7 @@ void JunoLFO::setDepth(float amount)
 
 void JunoLFO::setDelay(float seconds)
 {
-    delay = juce::jlimit(0.0f, 3.0f, seconds);
+    delay = juce::jlimit(0.0f, delayMaxSeconds, seconds);
 }
 
 void JunoLFO::noteOn()
@@ -113,7 +113,7 @@ void JunoLFO::updateGateState(bool gated, bool trigger)
         mArmed        = false;
 
         // Setup Holdoff increment using ADSR attack rate for this delay value
-        mHoldoffInc = LfoAttackIncFromSlider(delay / 3.0f); // delay mapped back to 0-1 range
+        mHoldoffInc = LfoAttackIncFromSlider(delay / delayMaxSeconds); // delay mapped back to 0-1 range
         // FW.3: the firmware holdoff accumulator ($FF23) runs modulo 0x4000, so the
         // delay ends when that 14-bit accumulator wraps. 0x4000 is the modulus, never
         // an in-run value. delay == 0 yields the fastest ADSR increment (0x3FFF),
@@ -123,7 +123,7 @@ void JunoLFO::updateGateState(bool gated, bool trigger)
                                             : 0x4000u;
         mInHoldoff                    = (mHoldoffInc != 0 && static_cast<uint32_t>(mHoldoffInc) < holdoffModulus);
 
-        int pot = static_cast<int>((delay / 3.0f) * 127.f + 0.5f);
+        int pot = static_cast<int>((delay / delayMaxSeconds) * 127.f + 0.5f);
         int idx = std::clamp(pot >> 4, 0, 7);
         if (cal != nullptr)
         {
@@ -213,9 +213,9 @@ float JunoLFO::processAnalog(float lfoRateSlider)
     analog.setRate(profile.rateHz(juce::jlimit(0.0f, 1.0f, lfoRateSlider)));
     analog.setDelay(0.0f); // el fade-in lo hace el perfil (RC), no LfoAnalog
 
-    // Delay RC del circuito: 1 - exp(-t/tau). JunoLFO::setDelay recibe segundos
-    // y su tope son 3 s, que es el recorrido del mando en el panel.
-    const float tau = profile.delayTauSeconds(juce::jlimit(0.0f, 1.0f, delay / 3.0f));
+    // Delay RC del circuito: 1 - exp(-t/tau). JunoLFO::setDelay recibe segundos y
+    // el motor declara el tope del mando con setDelayMax (2 s en el 6/60, ficha del 60).
+    const float tau = profile.delayTauSeconds(juce::jlimit(0.0f, 1.0f, delay / delayMaxSeconds));
     if (tau > 0.0005f && mAnalogFade < 1.0f)
     {
         mAnalogTime += 1.0 / sampleRate;

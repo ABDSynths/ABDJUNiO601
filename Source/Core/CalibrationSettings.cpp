@@ -155,7 +155,7 @@ void CalibrationSettings::buildParameterList()
     // --- LFO ---
     regTriple("lfoMaxRate", "LFO Max Frequency", "LFO", "Hz", "Max frequency at slider 10.", 30.0f, 1.0f, 100.0f, 0.5f);
     regTriple("lfoMinRate", "LFO Min Frequency", "LFO", "Hz", "Min frequency at slider 0.", 0.1f, 0.01f, 5.0f, 0.05f);
-    regTriple("lfoDelayMax", "LFO Max DelayTime", "LFO", "s", "Max delay time at slider 10.", 3.0f, 0.1f, 10.0f, 0.1f);
+    regTriple("lfoDelayMax", "LFO Max DelayTime", "LFO", "s", "Max delay time at slider 10 (Juno-60 spec: 0-2 s).", 2.0f, 0.1f, 10.0f, 0.1f);
     regTriple("lfoResolution", "LFO DAC Steps (7.5=4bit)", "LFO", "", "Resolution of LFO (higher = cleaner).", 7.5f, 1.0f, 128.0f, 0.5f);
     regTriple("lfoTickRateMs", "LFO MCU Tick Period", "LFO", "ms", "Firmware main-loop period driving LFO steps (calibrated: 4.2335ms = 236.2Hz).", 4.2335f, 1.0f, 10.0f, 0.001f);
     regTriple("lfoAccumMax", "LFO Accumulator Max", "LFO", "", "LFO 16-bit accumulator ceiling (firmware: 0x1FFF = 8191).", 8191.0f, 4095.0f, 16383.0f, 1.0f, true);

@@ -25,7 +25,13 @@ public:
     void reset();
 
     void setDepth(float amount);  // 0 - 1
-    void setDelay(float seconds); // 0 - 5 seconds
+    void setDelay(float seconds); // 0 .. setDelayMax()
+
+    /** Recorrido del mando de delay: el motor lo declara por modelo (2 s en el 6/60). */
+    void setDelayMax(float seconds)
+    {
+        delayMaxSeconds = juce::jlimit(0.001f, 10.0f, seconds);
+    }
     void setCalibrationSettings(CalibrationSettings* c) { cal = c; }
 
     // --- Modelo del LFO (Sprint 18, Fase C) ---
@@ -58,10 +64,11 @@ public:
     float getAmpInt() const { return mAmpInt; }
 
 private:
-    double sampleRate  = 44100.0;
-    float depth        = 1.0f;
-    float delay        = 0.0f;
-    float currentValue = 0.0f;
+    double sampleRate     = 44100.0;
+    float depth           = 1.0f;
+    float delay           = 0.0f;
+    float delayMaxSeconds = 3.0f; // default historico: el recorrido del ROM del 106
+    float currentValue    = 0.0f;
 
     CalibrationSettings* cal = nullptr;
 

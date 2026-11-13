@@ -428,7 +428,7 @@ que nuestro filtro derivado del 106 es más fiel en topología que el de junox. 
 |---|---|---|---|
 | PWM MODE | **ENV / MANUAL / LFO** en el 60 **y en el 6**: `JUNO-60_OM` («DCO PWM mode selector switch L - LFO M - MANUAL E = ENV»), ficha del 60 («PWM Mode Switch (ENV / MANUAL / LFO)»), `JUNO-6_OM` («When it is set to LFO or ENV…») y ficha del 6 («PWM mode switch (ENV/MANUAL/LFO)») | hasta hoy, tres posiciones solo en el 106 y el híbrido | **corregido**: `.three-way` en los cuatro builds |
 | ENV del 60 | ataque **1 ms–3 s**; decay y release **2 ms–12 s** | `AttackTauJ6` (τ máx. 1,674 s) y `DecRelTauJ6` (τ máx. 9,49 s), las del 6 (`JunoADSR.cpp:71,83`) | mismo orden de magnitud; junox (19,8 s) se pasa |
-| LFO del 60 | **0,3–20 Hz**, delay **0–2 s** | perfil del circuito 0,14–21,1 Hz (`JunoLfoProfile.h:9-10`); `lfoDelayMax` 3,0 s | el rango del circuito es más ancho que el folleto; el **delay máximo está por encima del 60** → [A CONFIRMAR] si debe ser por modelo |
+| LFO del 60 | **0,3–20 Hz**, delay **0–2 s** | perfil del circuito 0,14–21,1 Hz (`JunoLfoProfile.h:9-10`); `lfoDelayMax` **2,0 s** desde el 13-nov-2026 | el rango del circuito es más ancho que el folleto; el delay ya coincide con la ficha (§12.5) |
 | HPF del 60 | 4 posiciones (off/1/2/3) | igual | coincide |
 | VCF ENV del 60 | **NORMAL / INVERTED** | POS/NEG en la UI | cosmético: solo etiqueta |
 | DCO RANGE · arp · octava | 16'/8'/4' · 1,5–50 Hz, rango 1/2/3, up / up-down / down · DOWN/NORMAL/UP | igual | coincide |
@@ -592,9 +592,11 @@ razón anotada en `Tests/baseline/README.md`.
   rama de firmware. Además `lfoFreqJ60 = lfoFreqJ6` y `lfoDelayJ60 = lfoDelayJ6`: el 60 comparte
   circuito con el 6, con la salvedad del potenciómetro 50KA (un TODO suyo que es el mismo
   [A CONFIRMAR] nuestro).
-- **Deja abierto el delay del LFO**: su `lfoDelayJ6(t) = 1,5·t` lleva un `FIXME` de medición
-  pendiente; el manual del 60 dice **0–2 s**; nosotros usamos 3,0 s. Tres números y ninguno medido:
-  sigue **[A CONFIRMAR]**, y no se toca.
+- **El delay del LFO queda decidido en 2 s** (§12.5): el manual del 60 da **0–2 s**; el
+  `lfoDelayJ6(t) = 1,5·t` de KR-106 lleva un `FIXME` de medición propia (1,5 s) y el de UltraMaster
+  depende de la frecuencia de muestreo (0,15–6,9 s), así que se descarta. Se adopta el único número
+  con respaldo de producto; el perfil ya mapeaba a 0–2 s y lo que estaba mal era el parámetro
+  `lfoDelayMax` (3,0 s).
 - **Nuestro `chorusLfoRate` ya no está «en duda»**: la duda venía de comparar nuestra copia (0,513)
   con el comentario viejo de KR-106 (0,393). Con la rama activa, coinciden.
 - **El 3,20 / 3,30 entre modo I y modo II no era una asimetría intencionada: era mezclar dos
@@ -657,6 +659,25 @@ Medido aplicando la propuesta entera y recompilando (`build_j106`, misma sesión
 LFO de coro; (b) añadir escenarios `chorusII` y `chorusBoth` al Gate 0 con la misma invariante que
 los demás. Sin (a) y (b), mover las tasas es un cambio de sonido que no se puede verificar.
 
+### 12.5 `lfoDelayMax` a 2 s: la ficha manda (13-nov-2026)
+
+**Decidido: 2,0 s**, el tope del mando de delay según la ficha del Juno-60 («DELAY TIME 0–2 s»).
+Las otras dos referencias no compiten: KR-106 trae `lfoDelayJ6(t) = 1,5·t` con un `FIXME` de
+medición pendiente, y UltraMaster calcula el retardo con `-log(0,9·s)·0,001` por tick de fs/32
+(`Scheduler.h:26`), que da 0,15–6,9 s a 44,1 kHz y **depende de la frecuencia de muestreo**: eso no
+es un dato de hardware, es un artefacto de su implementación. Se queda el único número con respaldo
+de producto, que además es el que el perfil ya usaba (`delayMaxSec = 2.0`).
+
+Lo que no bastaba era cambiar el número. `JunoLFO` convertía de tiempo a slider con un **3,0 fijo**,
+así que bajar `lfoDelayMax` a 2 sin más habría **acortado** el 6/60 (slider efectivo 0,667·s) y el
+pot del ROM del 106. Se añade `JunoLFO::setDelayMax()` y las tres conversiones (holdoff, pot del ROM
+y RC del perfil) usan ese tope; el motor lo declara en `renderAudio` con `params.lfoDelayMax`.
+
+**Efecto audible: ninguno, y por eso no se re-graba nada.** Antes el tiempo era `slider·3` y se
+dividía por 3; ahora es `slider·2` dividido por 2: el slider que llega al perfil (6/60) y al pot del
+ROM (106) es exactamente el mismo. Lo que cambia es que el parámetro dice la verdad y que ya no se
+puede romper la ley del 6/60 tocándolo. Verificado con las 18 filas y los 56 patches: 0 fallos.
+
 ---
 
 ## 13. UltraMaster Juno-6 (juno6-master, 2000): el abuelo de KR-106 (2026-11-13)
@@ -701,8 +722,8 @@ rama `LFO` ya lo hace así desde el arreglo de N2.
   con la tabla de 11 puntos de KR-106.
 - **Delay del LFO**: `-log(0,9·s)·0,001` por tick de control, con tick = fs/32 (`Scheduler.h:26`),
   más un caso especial que lo anula en 0 (`juno_lfo.C:108-113`). A 44,1 kHz eso da de 0,15 s a 6,9 s
-  y **depende de la frecuencia de muestreo**, que ya es un defecto. No resuelve nuestro `delayMaxSec`
-  de 2 s: el dato del manual sigue siendo el único válido.
+  y **depende de la frecuencia de muestreo**, que ya es un defecto. No se usa: el tope de 2 s de la
+  ficha del 60 es el que se adopta (§12.5).
 - **Envolvente**: tramos lineales de paso fijo por muestra, con la escala confesada "buena a 44100"
   (`ADSR.C:25`, `:93-115`). No es el RC de ADR-007 ni sirve para medir tiempos.
 - **Filtro**: cascada de dos biquads Butterworth con Q hasta 60 (`ResonantLowPass.C:148-171`), y el

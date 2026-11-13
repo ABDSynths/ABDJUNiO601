@@ -669,8 +669,12 @@ Fuera del sprint, con las referencias que llegaron después:
   contradicen entre sí (§12 del informe del 60/6).
 - **Línea base regenerada** (18 filas): el coro cambia de sonido en los tres modelos y las huellas
   viejas ya no valen. La razón queda anotada en `Tests/baseline/README.md`.
-- **Lo que sigue sin tocar**: `lfoDelayMax` (3,0 s nuestro, 1,5 s sin medir en KR-106, 2 s en el
-  manual del 60) y `kybdTracking` → los dos necesitan medida.
+- **`lfoDelayMax` decidido en 2,0 s** (13-nov-2026): es el tope de la ficha del 60. El 1,5 s de
+  KR-106 no tiene medida y el delay de UltraMaster depende de la frecuencia de muestreo, así que se
+  descarta. `JunoLFO` convierte con ese tope (`setDelayMax`), no con un 3,0 fijo: sin ese arreglo,
+  bajarlo a 2 habría acortado el 6/60. Sin efecto audible (la escala se cancelaba), sin re-grabar la
+  línea base. Informe §12.5.
+- **Sigue sin tocar `kybdTracking`** → necesita medida.
 
 ### 18.13 Fuentes externas evaluadas
 

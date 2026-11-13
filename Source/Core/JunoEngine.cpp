@@ -280,6 +280,7 @@ void JunoEngine::renderAudio(SynthParams& params, juce::AudioBuffer<float>& buff
                                      : abd::synth::LfoTriggerMode::kAuto);
 
     masterLFO.setDepth(1.0f);
+    masterLFO.setDelayMax(params.lfoDelayMax);
     masterLFO.setDelay(params.lfoDelay * params.lfoDelayMax);
     masterLFO.updateGateState(anyHeld, lfoTrig);
 

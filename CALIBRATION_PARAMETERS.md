@@ -101,7 +101,7 @@ Este documento contiene la documentación completa de todos los parámetros edit
 |---|---|---|---|---|
 | `lfoMaxRate` <br>**LFO Max Frequency** | Velocidad a slider 10. | `30.0 Hz` | `1.0 Hz` / `100.0 Hz` | `0.5` |
 | `lfoMinRate` <br>**LFO Min Frequency** | Velocidad a slider 0. | `0.10 Hz` | `0.01 Hz` / `5.00 Hz` | `0.05` |
-| `lfoDelayMax` <br>**LFO Max DelayTime** | Retraso (holdoff) máximo en segundos a slider 10. | `3.0 s` | `0.1 s` / `10.0 s` | `0.1` |
+| `lfoDelayMax` <br>**LFO Max DelayTime** | Retraso (holdoff) máximo en segundos a slider 10. La ficha del 60 da 0–2 s. | `2.0 s` | `0.1 s` / `10.0 s` | `0.1` |
 | `lfoResolution` <br>**LFO DAC Steps** | Cuantización digital de los escalones LFO (7.5 = 4 bits). | `7.5` | `1.0` / `128.0` | `0.5` |
 | `lfoTickRateMs` <br>**LFO MCU Tick Period** | Periodo de refresco LFO en la CPU de control (factory 4.23ms). | `4.2335 ms`| `1.00 ms` / `10.00 ms`| `0.001`|
 | `lfoAccumMax` <br>**LFO Accumulator Max** | Límite del acumulador interno (firmware original = 8191). | `8191` | `4095` / `16383` | `1.0` |

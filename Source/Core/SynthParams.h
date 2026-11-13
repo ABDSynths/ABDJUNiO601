@@ -87,7 +87,7 @@ struct SynthParams
     // [Build 25/27] LFO Calibration
     float lfoMaxRate    = 30.0f;
     float lfoMinRate    = 0.1f;
-    float lfoDelayMax   = 3.0f;
+    float lfoDelayMax   = 2.0f; // ficha del 60: 0..2 s (el 3.0 era la escala del ROM del 106)
     float lfoResolution = 7.5f;
 
     // [Build 28] HPF Calibration — values from ngspice AC simulation + schematic
