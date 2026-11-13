@@ -276,8 +276,18 @@ function setupButtons() {
         const paramID = sw.getAttribute('data-param');
         sw.addEventListener('pointerdown', (e) => {
             e.preventDefault();
+            // PWM MODE is the one switch with a third stop: on the 106 (and the hybrid) it
+            // cycles LFO -> MAN -> ENV. The parameter is an int 0..2, so its stops are the
+            // normalized values 0 / 0.5 / 1; the 6/60 only has LFO and MAN (0 / 1).
+            const threeWay = paramID === 'pwmMode' && sw.classList.contains('three-way');
             const current = parseFloat(sw.getAttribute('data-state') || "0");
-            const next = current > 0.5 ? 0.0 : 1.0;
+            let next;
+            if (threeWay) {
+                const stop = Math.min(Math.max(parseInt(current, 10) || 0, 0), 2);
+                next = ((stop + 1) % 3) / 2;
+            } else {
+                next = current > 0.5 ? 0.0 : 1.0;
+            }
             syncUI(paramID, next);
             callNative("setParameter", paramID, next);
         });
@@ -420,8 +430,19 @@ function syncUI(id, val) {
         }
         const peg = pod.querySelector('.sw-peg');
         if (peg) {
-            peg.style.bottom = (val > 0.5) ? ((id === 'vcaMode') ? '38px' : '0px') : ((id === 'vcaMode') ? '0px' : '38px');
-            pod.setAttribute('data-state', val > 0.5 ? "1" : "0");
+            if (id === 'pwmMode' && pod.classList.contains('three-way')) {
+                // Three stops inside the same 54 px path: LFO at the top, MAN in the middle,
+                // ENV at the bottom. data-state keeps the stop index (0..2).
+                const stop = Math.round(Math.min(Math.max(val, 0), 1) * 2);
+                peg.style.bottom = ((2 - stop) * 19) + 'px';
+                pod.setAttribute('data-state', String(stop));
+            } else {
+                // pwmMode on the 6/60 is MAN at exactly 0.5 (raw 1 of 0..1), so it must read
+                // as the down position; the other two-state switches only ever see 0 or 1.
+                const high = (id === 'pwmMode') ? (val >= 0.5) : (val > 0.5);
+                peg.style.bottom = high ? ((id === 'vcaMode') ? '38px' : '0px') : ((id === 'vcaMode') ? '0px' : '38px');
+                pod.setAttribute('data-state', high ? "1" : "0");
+            }
         }
         const btn = pod.tagName === 'BUTTON' ? pod : pod.querySelector('button');
         if (btn) {

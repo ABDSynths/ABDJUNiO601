@@ -366,7 +366,7 @@ centroide con 8 sondas es un indicador de brillo, no un analizador de espectro.
     comentario diga "J106". No se cambia aquí: sin medida del comparador del 6/60, tocarlo es
     adivinar (referencia anotada: `KR106Oscillators.h:80-108`).
 
-### 18.3 Fase B — PWM MODE: 3 posiciones y sin inversión (F1 + J4) · [HECHO salvo la UI]
+### 18.3 Fase B — PWM MODE: 3 posiciones y sin inversión (F1 + J4) · [HECHO]
 
 - [x] **B1.** La raíz era peor que "invertido": `JunoVoice.cpp` hacía
   `static_cast<JunoDCO::PWMMode>(p.pwmMode)` y el enum del DSP tiene otro orden (`Manual = 0`),
@@ -374,12 +374,20 @@ centroide con 8 sondas es un indicador de brillo, no un analizador de espectro.
   Ahora se mapea a mano (`JunoVoice.cpp:234-241`) y el vocabulario está escrito en los dos lados:
   `SynthParams.h:15` (0 = LFO, 1 = MAN, 2 = ENV) y `JunoDCO.h:26-33` (aviso de no volver a castear).
 - [x] **B2 (parámetro).** `makeIntParam("pwmMode", "PWM Mode", 0, 2, 0)`.
-  **Pendiente: la UI, y el plan estaba equivocado.** No hay "tres ticks" que ocultar: el
-  interruptor (`index.html:671-677`) es de dos posiciones (LFO/MAN) y su JS
-  (`ui-sliders.js:262-271`) conmuta 0↔1 sin mirar el rango. Y el modelo de tres posiciones es el
-  **106**, no el 6/60 (el 6 y el 60 tienen LFO/MAN; el 106 tiene LFO/MAN/ENV). Falta: tercer tick
-  con etiqueta ENV, ciclo de tres estados solo en el 106 y pivote a 50 %. Hasta entonces ENV se
-  fija por preset o por estado, no con el ratón.
+  **UI hecha (2026-11-13), y el plan original estaba equivocado.** No había "tres ticks" que
+  ocultar: el interruptor era de dos posiciones (LFO/MAN) y su JS conmutaba 0↔1 sin mirar el rango,
+  con lo que en el 106 el clic ponía la **ENV** (1,0 normalizado = 2 bruto) y MAN era inalcanzable.
+  Ahora:
+  - Tercer tick **ENV** bajo MAN (`index.html`), oculto fuera del modo de tres posiciones por
+    `.sw-unit:not(.three-way) .sw-lbl.env`.
+  - `updateModelVisibility()` pone `.three-way` en el 106 **y en el híbrido** (que muestra las
+    capacidades del 106); el 6 y el 60 se quedan en LFO/MAN.
+  - Ciclo `LFO → MAN → ENV` con paradas en 0 / 0,5 / 1 normalizados ("pivote a 50 %"): el pivote
+    sube en pasos de 19 px dentro del mismo recorrido de 54 px, sin arte nueva.
+  - Al llegar a un modelo de dos posiciones con ENV puesto, el mando se aparca en MAN y envía
+    `pwmMode = 0,5`, en vez de dejar una posición que el panel no puede enseñar.
+  - Verificado en el navegador sobre el HTML servido: ciclo 0,5 / 1 / 0, etiqueta visible solo con
+    `.three-way`, y el 60 sin la tercera posición (clase fuera, `display: none`, clamp a MAN).
 - [x] **B3.** `paramSemantics = 2` al guardar y remapeo 0↔1 al restaurar, en un helper puro
   (`Source/Core/ParameterMigration.h`) con su propio test ("Juno Parameter Migration"): es un
   contrato de formato, no un detalle de implementación.
