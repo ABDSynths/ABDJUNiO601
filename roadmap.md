@@ -261,20 +261,24 @@ La matriz de riesgo completa (qué le pasa al 60 y al 6 con cada corrección) es
     (0,142 / 0,269 / 0,468 / 0,783 / 1,275 / 2,043 / 3,233 / 5,070 / 7,926 / 12,546 / 21,105 Hz).
     Compilado en Release con MSVC y ejecutado contra la tabla; clamp de entrada y monotonía
     comprobados.
-  - **Sin registrar en CMake a propósito**: es header-only y `Code/SynthCore` ya está en
-    `target_include_directories(ABDShared_SynthCore PUBLIC ...)`.
+  - **Registrado en CMake, sin target propio**: va en `target_sources(ABDShared_SynthCore PUBLIC ...)`
+    como cabecera (no compila nada). El `#include` ya bastaba por `target_include_directories`; esto
+    la mete en el módulo al que pertenece y en el IDE. Lo mismo `JunoDcoLfoDepth.h`.
   - **Sin conectar a nadie todavía**: cambio de comportamiento cero para los 7 proyectos.
 - [x] **Comprobado que el motor ya existe**: `ABDShared/Code/SynthCore/LfoAnalog.h` y
   `EnvelopeAnalog.h` cubren el motor genérico. Lo que faltaba era el banco de números del
   aparato, no el generador. No se duplica código.
-- [x] **Decisión pendiente (D-A0)** — **Decidido (ADR-007)**: el 6/60 no usan `LfoAnalog` con el
-  fade 40/60; el shim `JunoLfoProfile` calcula el **RC del circuito** (`delayTauSeconds`) y el 106
-  sigue con su rama de firmware. No se añadió `setDelayShape` porque el perfil resuelve el caso sin
-  tocar el motor genérico compartido.
-- [x] **Documentación de la pieza** — **Hecho (2026-11-13)**: `Docs/integration/INTEGRATION_GUIDE.md`
-  gana la **§7** con snippets de `JunoLfoProfile` y `JunoDcoLfoDepth`, y `ABDShared/README.md` la
-  tabla de módulos header-only. **No** se creó guía aparte para `JunoDcoLfoDepth` (Fase 6.3): la
-  tabla y su procedencia viven en el propio header y la guía enlaza a él.
+- [x] **D-A0 — Decisión (ADR-007, 13-nov-2026): el 6/60 se resuelve con perfil, no con motor nuevo.**
+  `JunoLfoProfile` lleva los números del circuito y calcula el delay como **RC** del integrador
+  (`delayTauSeconds`); `LfoAnalog` se queda intacto porque su fade 40/60 y su forma de onda son de
+  la especificación del DeepMind, no de este circuito. El 106 sigue con su ROM de firmware.
+  **Descartado** añadir `setDelayShape` al motor compartido: el perfil resuelve el caso sin cambiar
+  una API que usan los siete proyectos, y así nadie que no sea Juno cambia de comportamiento.
+- [x] **Documentación de la pieza — Decisión (Fase 6.3 descartada, 13-nov-2026): tabla + §7, sin guía
+  aparte.** `ABDShared/README.md` lista las dos piezas en la tabla de módulos header-only y
+  `Docs/integration/INTEGRATION_GUIDE.md` **§7** tiene el consumo mínimo de cada una; el dato de
+  `JunoDcoLfoDepth` (11 puntos y su procedencia) vive en el propio header. Una guía aparte
+  duplicaría la tabla que hay que mantener, que es justo lo que el workflow quiere evitar.
 
 ---
 
