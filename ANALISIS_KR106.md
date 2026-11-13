@@ -697,10 +697,13 @@ Nota: el header `JunoLFO.h` ya dice explícitamente: *"NOTE: Currently not used.
 
 ### 9.F Chorus BBD (MN3009) — ⚠️ FUNCIONAL PERO INCOMPLETO
 
+> **Nota (13-nov-2026):** tabla de mayo de 2026. Hoy los dos retardos base son **3,3 ms en los tres
+> modos** (§12.3 del informe).
+
 | Aspecto | Activo (`ChorusBBD.cpp`) | Referencia (`KR106Chorus.h`) | Estado |
 |---|---|---|---|
-| Delay central Chorus I | 3.2 ms (calibrable) | **3.30 ms** (medido en hardware) | ⚠️ 100µs off |
-| Delay central Chorus II | 6.4 ms (calibrable) | **3.30 ms** (ambos modos usan el mismo centro) | ⚠️ erróneo |
+| Delay central Chorus I | 3.2 ms (mayo 2026; hoy 3,3) | **3.30 ms** (medido en hardware) | ✅ igualado |
+| Delay central Chorus II | 6.4 ms (mayo 2026; hoy 3,3) | **3.30 ms** (ambos modos usan el mismo centro) | ✅ igualado |
 | Swing Chorus I | `calModDepth * 1.0` | **±2.13 ms** | ⚠️ sin verificar |
 | Swing Chorus II | `calModDepth * 0.8028` | **±1.71 ms** | ⚠️ sin verificar |
 | LFO Chorus I | 0.514 Hz (seno) | **0.514 Hz triangular** | ⚠️ forma de onda incorrecta |

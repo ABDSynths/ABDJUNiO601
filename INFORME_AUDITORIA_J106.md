@@ -141,7 +141,7 @@ Los valores por defecto son los del APVTS (`Source/Core/PluginProcessor.cpp:591-
 | — | `chorusHiss` (APVTS 0..2) y `chorusHissLvl` (cal. dB) | — | dos controles para el mismo siseo, uno como multiplicador y otro en dB (`JunoEngine.cpp:293-294`) | Duplicado / confuso |
 | — | `chorusFilterCutoff` | 8000 | se pasa a `lineL.Init()` **sólo en `prepare`**, antes de que exista la calibración (`ChorusBBD.cpp:13-14`) ⇒ el filtro queda a 9661 Hz (default de clase) y el knob no hace nada al moverlo | **MUERTO** |
 | — | `bbdClockTrim` | 0.015 | `constexpr` en el bucle (`ChorusBBD.cpp:127-129`) | **MUERTO** (calibración sin lector) |
-| — | `JunoChorusConstants` | 14,5 ms | declarado en `SynthParams.h:336-354` y **sin usar**; el valor real sale de `chorusDelayI/II` (3,2/3,3 ms) | Duplicidad de fuentes de verdad |
+| — | `JunoChorusConstants` | 14,5 ms | declarado en `SynthParams.h:336-354` y **sin usar**; el valor real sale de `chorusDelayI/II` (3,2/3,3 ms entonces; hoy 3,3/3,3) | Duplicidad de fuentes de verdad |
 
 ### Performance / globales
 
@@ -245,7 +245,7 @@ Los parámetros 0..1 (todos los sliders del 106) **no** se ven afectados: denorm
 - `chorusFilterCutoff` se usa sólo en `prepare` (`ChorusBBD.cpp:13-14`), antes de `setCalibrationParams` (`JunoEngine.cpp:303-309`): mover el knob no reinstancia los filtros ⇒ **sin efecto** hasta reiniciar el audio.
 - `bbdClockTrim` es `constexpr` (`ChorusBBD.cpp:127-129`) ⇒ calibración sin lector.
 - `chorusHiss` (multiplicador 0..2, `JunoEngine.cpp:294`) y `chorusHissLvl` (dB, `:293`) son dos controles para lo mismo.
-- `JunoChorusConstants` (14,5 ms, 0,47/0,78 Hz) no se usa en ningún sitio; los valores reales son 3,2/3,3 ms (`SynthParams.h:112-117`) ⇒ dos fuentes de verdad para el mismo dato.
+- `JunoChorusConstants` (14,5 ms, 0,47/0,78 Hz) no se usa en ningún sitio; los valores reales son 3,3/3,3 ms desde el 13-nov-2026 (`SynthParams.h:112-117`) ⇒ dos fuentes de verdad para el mismo dato.
 - El `Modo Both` (7,7 Hz) no es del 106 y además no sobrevive a un dump SysEx (2 bits).
 
 ### F10 — Matriz de ruteo modular (qué selectores hacen algo)
@@ -349,6 +349,10 @@ Referencias locales en `D:/desarrollos/ABDSynths/_RESOURCES/juno/`: `ultramaster
 
 ### 7.2 Lo que queda en conflicto [A CONFIRMAR]
 
+> **Actualización (13-nov-2026):** esta sección es del 2026-11-12. El coro quedó en **0,514 / 0,842 /
+> 7,85 Hz** y **3,3 ms** de centro en los tres modos (informe J60/J6, §12.1-§12.3); los números de la
+> tabla y del «delay base» son los que había entonces.
+
 - **Velocidad del coro**: tres fuentes, tres números.
 
   | Fuente | Chorus I | Chorus II | I+II |
@@ -358,7 +362,7 @@ Referencias locales en `D:/desarrollos/ABDSynths/_RESOURCES/juno/`: `ultramaster
   | FM-106 (`README.md`) | 0,51 Hz | 0,86 Hz | 9,75 Hz |
 
   El plugin coincide con FM-106 en el I y con nadie en I+II. Matiz importante: el **análisis previo del propio repo** (`ANALISIS_KR106.md:381,706`) también da **0,514 Hz** para el coro I y lo marca solo como "forma de onda incorrecta" (triángulo vs seno), así que el 0,513 del plugin no es inventado: viene de esa lectura de KR-106. La **0,393 Hz es una revisión posterior** de KR-106 y es la única con medida documentada (autocorrelación de la envolvente de un seno de 137 Hz y de 1 kHz sobre una unidad real, 2,543 / 2,552 s). **No cambiar `chorusLfoRate` sin medir**: lo que hay que decidir es qué lectura es la buena, no corregir un número obvio. Esto convierte F9 en algo más que un problema de cableado: aunque se arregle el ruteo de la calibración, el valor de partida está en duda.
-- **Delay base del coro**: plugin 3,2 / 3,3 ms (I / II); KR-106 describe centro ~3 ms con recorrido 4,66 ms pico-pico para el I. Diferencia pequeña, sin confirmar.
+- **Delay base del coro**: plugin 3,3 / 3,3 ms (I / II, mismo centro desde el 13-nov-2026, informe J60/J6 §12.3); KR-106 describe centro ~3 ms con recorrido 4,66 ms pico-pico para el I. Diferencia pequeña, sin confirmar.
 - **Resolución del DAC de envolvente**: el plugin usa `adsrDacSteps = 1024` (≈10 bits, `CalibrationSettings.cpp:132`). El propio análisis previo del repo (`ANALISIS_KR106.md:150,623`) dice que el firmware calcula la envolvente en **14 bits (16383 escalones)** y califica los 1024 de "impacto muy bajo"; KR-106, en cambio, describe la salida como "**8-bit DAC** a ~200 µs, ciclo de 4,2 ms para todos los canales CV" (`docs/ADSR_SPEC.md:11,113`). Las dos cosas pueden ser ciertas a la vez (acumulador interno de 14 bits + DAC de 8 a la salida), pero implican resoluciones audibles distintas. El periodo de tick (4,2335 ms) sí cuadra con ambos. **No lo he medido:** no tocar `adsrDacSteps` sin una captura del escalonado real.
 
 ---

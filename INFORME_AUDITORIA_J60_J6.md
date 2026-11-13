@@ -361,12 +361,15 @@ se copia código ni se añade dependencia.
 | I | 0,513 Hz | 0,513 Hz | igual |
 | II | 0,78 Hz | **0,863 Hz** | −9,6 % |
 | I+II | 7,7 Hz | **9,75 Hz** | **−21 %** |
-| Retardo I (centro / media excursión) | 3,2 / 2,13 ms | 3,345 / 1,805 ms | +0,15 / +0,33 ms |
+| Retardo I (centro / media excursión) | 3,3 / 2,13 ms | 3,345 / 1,805 ms | +0,05 / +0,33 ms |
 | Retardo II | 3,3 / 1,71 ms | 3,455 / 1,945 ms | +0,16 / +0,24 ms |
-| Retardo I+II | 3,2 / 0,236 ms | 3,39 / 0,17 ms | +0,19 / −0,07 ms |
+| Retardo I+II | 3,3 / 0,236 ms | 3,39 / 0,17 ms | +0,09 / −0,07 ms |
 | Filtro previo | no hay | 7 237 Hz LP | — |
 | Filtro posterior | 8 kHz (`chorusFilterCutoff`) | 10 644 Hz LP | −2,6 kHz |
 | Mezcla | suma IC6: seco 0,863 / húmedo 1,257 | seco 0,44 / húmedo 0,56 (√) | concepto distinto |
+
+Los tres modos del plugin usan hoy **3,3 ms** de centro; las diferencias de la tabla son magnitudes
+(§12.3).
 
 Fuentes en el plugin: `Source/Synth/ChorusBBD.cpp:88-98` (profundidades y `calBothRate`),
 `Source/Core/CalibrationSettings.cpp:139-150` (retardos, ganancias, corte). En junox:
@@ -602,11 +605,15 @@ razón anotada en `Tests/baseline/README.md`.
 - **El 3,20 / 3,30 entre modo I y modo II no era una asimetría intencionada: era mezclar dos
   versiones del mismo número.** En la rama activa hay **un solo** `kCenterDelayMs = 3.30f`, con la
   nota `// was 3.20f` (`KR106Chorus.h:412`), y se usa igual para las dos líneas BBD en los tres
-  modos (`:670-671`, `:709-710`); lo único que cambia al pasar de modo es la velocidad y la
-  profundidad (`:783-798`). Su doc, más viejo, también da **3,0 ms para I, II y I+II**
+  modos (`:670-671`, `:709-710`); al pasar de modo solo cambian la velocidad, la profundidad —con
+  la escala de ganancia que la acompaña— y la forma del LFO en I+II (`:783-798`), no el centro. Su
+  cabecera documenta cómo se obtuvo: click de una nota, ~50 medidas a lo largo de un periodo,
+  contrastado con `(τ_L + τ_R)/2` de los dos BBD en antifase, desviación < 0,04 ms
+  (`KR106Chorus.h:407-411`). Su doc, más viejo, también da **3,0 ms para I, II y I+II**
   (`docs/CHORUS_SPEC.md:84-86`). El reparto 3,2 en I y 3,3 en II salió de que `chorusDelayI` se
-  quedó con la estimación vieja y `chorusDelayII` con la nueva. Igualarlos a 3,3 **no elimina
-  ninguna diferencia real**: los modos siguen distinguiéndose en velocidad (0,514 / 0,842 / 7,85 Hz)
+  quedó con la estimación vieja y `chorusDelayII` con la nueva (`b369411` movió solo el I).
+  Igualarlos a 3,3 **no elimina ninguna diferencia real**: los modos siguen distinguiéndose en
+  velocidad (0,514 / 0,842 / 7,85 Hz)
   y profundidad (2,13 / 1,71 / 0,236 ms). Se conservan los dos mandos de calibración por si algún
   día se mide cada modo por separado; hoy son el mismo centro por evidencia, no por descuido.
 - **Un `calibration.json` existente conserva los números viejos.** `CalibrationSettings::load()`
