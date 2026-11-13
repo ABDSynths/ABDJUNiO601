@@ -4,9 +4,22 @@
  */
 
 // --- GLOBAL SETTINGS & TABS ---
+function lockFixedModelSelects() {
+    // F10: en un build de modelo fijo (106/60/6) el modelo no se elige; los
+    // selects de modals.js quedan de solo lectura. En el Super Six (0) si se
+    // cambian en caliente y se dejan como estan.
+    if (typeof getCompiledTargetModel !== 'function') return;
+    if (getCompiledTargetModel() === 0) return;
+    document.querySelectorAll('#modal-globalSettings select[data-param^="model"]').forEach(sel => {
+        sel.disabled = true;
+        sel.title = 'Fijado por el build';
+    });
+}
+
 function showGlobalSettings(tabName) {
     const el = document.getElementById('modal-globalSettings');
     if (el) {
+        lockFixedModelSelects();
         el.style.display = 'flex';
         if (tabName) switchTab(tabName);
     }

@@ -1,5 +1,6 @@
 #include "ABDSimpleJuno106AudioProcessor.h"
 #include "JunoModelConfig.h"
+#include "MidiChannelFilter.h"
 #include <JuceHeader.h>
 #include <memory>
 #if !JUCE_HEADLESS_PLUGIN
@@ -313,6 +314,10 @@ void ABDSimpleJuno106AudioProcessor::processBlock(juce::AudioBuffer<float>& buff
     {
         const auto message = metadata.getMessage();
 
+        // F12: midiChannel = 0 es OMNI; el resto filtra de verdad.
+        if (!abd::midi::acceptsChannel(currentParams.midiChannel, message.getChannel()))
+            continue;
+
         if (message.isSysEx())
         {
             // [Fix] SysEx Echo Protection: Ignore if it's the exact same message we just sent
@@ -584,6 +589,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout ABDSimpleJuno106AudioProcess
     params.push_back(makeParam("noise", "Noise Level", 0.0f, 1.0f, 0.0f));
     params.push_back(makeParam("lfoToDCO", "LFO to DCO", 0.0f, 1.0f, 0.0f));
     params.push_back(makeIntParam("hpfFreq", "HPF Freq", 0, 3, 0));
+    // Solo Juno-6: fraccion dentro del escalon de hpfFreq (potenciometro continuo).
+    // En el 60 y el 106 se queda en 0 y manda el conmutador de cuatro posiciones.
+    params.push_back(makeParam("hpfFreqFine", "HPF Fine", 0.0f, 1.0f, 0.0f));
     params.push_back(makeParam("vcfFreq", "VCF Freq", 0.0f, 1.0f, 1.0f));
     params.push_back(makeParam("resonance", "Resonance", 0.0f, 1.0f, 0.0f));
     params.push_back(makeParam("thermalDrift", "Thermal Drift", 0.0f, 1.0f, 0.0f));
@@ -624,6 +632,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ABDSimpleJuno106AudioProcess
     params.push_back(makeParam("lcdBrightness", "LCD Brightness", 0.0f, 1.0f, 0.8f));
     params.push_back(makeIntParam("numVoices", "Voice Limit", 1, 16, 6));
     params.push_back(makeBool("sustainInverted", "Sustain Inverted", false));
+    params.push_back(makeBool("arpHold", "Arp Hold", false));
     params.push_back(makeParam("chorusHiss", "Chorus Hiss", 0.0f, 2.0f, 1.0f));
     params.push_back(makeIntParam("midiFunction", "MIDI Function", 0, 2, 2));
     params.push_back(std::make_unique<juce::AudioParameterFloat>("aftertouchToVCF", "Aftertouch -> VCF", 0.0f, 1.0f, 0.5f));

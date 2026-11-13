@@ -85,7 +85,6 @@ void CalibrationSettings::buildParameterList()
     reg("velocitySens", "Velocity Sensitivity", "GENERAL", "%", "Global multiplier for touch velocity influence.", 0.5f, 0.0f, 1.0f, 0.01f);
     reg("aftertouchToVCF", "Aftertouch to VCF", "GENERAL", "%", "Sensitivity of the filter cutoff to keyboard pressure.", 0.5f, 0.0f, 1.0f, 0.01f);
     reg("lcdBrightness", "LCD Brightness", "GENERAL", "%", "Intensity of the hardware-emulated LCD display backlight.", 0.8f, 0.0f, 1.0f, 0.1f);
-    reg("sustainPedalInvert", "Invert Sustain Pedal", "GENERAL", "", "Inverts the polarity of the sustain pedal input.", 0.0f, 0.0f, 1.0f, 1.0f, true);
     reg("masterOutputGain", "Master Output Gain", "GENERAL", "dB", "Global gain trim applied to the final output stage.", 0.0f, -12.0f, 12.0f, 0.1f);
     reg("masterPitchCents", "Master Pitch Offset", "GENERAL", "cents", "Global pitch fine-tuning offset (applied to all oscillators).", 0.0f, -100.0f, 100.0f, 0.1f);
     reg("midiFunction", "MIDI SysEx Mode", "GENERAL", "", "Sets the depth of MIDI data transmission (I=Note, II=Patch, III=All/SysEx).", 1.0f, 0.0f, 2.0f, 1.0f, true);

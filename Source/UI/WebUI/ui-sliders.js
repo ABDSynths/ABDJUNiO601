@@ -13,12 +13,25 @@ function setupSliders() {
             const rect = container.getBoundingClientRect();
             let val = 1.0 - (e.clientY - rect.top) / rect.height;
             val = Math.max(0, Math.min(1, val));
-            if (paramID === 'hpfFreq') val = Math.round(val * 3) / 3;
+            let hpfFine = null;
+            if (paramID === 'hpfFreq') {
+                const isJ6 = (typeof getCompiledTargetModel === 'function') && getCompiledTargetModel() === 0;
+                if (isJ6) {
+                    // Juno-6: potenciometro continuo -> escalon + fraccion.
+                    const steps = val * 3;
+                    const pos = Math.min(3, Math.floor(steps));
+                    hpfFine = Math.max(0, Math.min(1, steps - pos));
+                    val = pos;
+                } else {
+                    val = Math.round(val * 3) / 3;
+                }
+            }
             if (paramID === 'dcoRange') val = Math.round(val * 2) / 2;
             syncUI(paramID, val);
             callNative("setParameter", paramID, val);
+            if (hpfFine !== null) callNative("setParameter", "hpfFreqFine", hpfFine);
             let displayVal = val.toFixed(2);
-            if (paramID === 'hpfFreq') displayVal = Math.round(val * 3);
+            if (paramID === 'hpfFreq') displayVal = hpfFine !== null ? (val * 3 + hpfFine).toFixed(2) : Math.round(val * 3);
             updateLCD(paramID.toUpperCase() + ": " + displayVal, true);
         };
 
