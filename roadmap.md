@@ -267,14 +267,14 @@ La matriz de riesgo completa (qué le pasa al 60 y al 6 con cada corrección) es
 - [x] **Comprobado que el motor ya existe**: `ABDShared/Code/SynthCore/LfoAnalog.h` y
   `EnvelopeAnalog.h` cubren el motor genérico. Lo que faltaba era el banco de números del
   aparato, no el generador. No se duplica código.
-- [ ] **Decisión pendiente (D-A0)**: el delay del 6/60 es un RC exponencial; `LfoAnalog`
-  implementa "40 % silencio + 60 % rampa lineal", que no es lo mismo. Opciones:
-  (a) añadir `setDelayShape(RcExponential)` a `LfoAnalog` —recomendado, el perfil ya expone
-  `delayTauSeconds()`—; (b) dejar el fade-in en el shim del plugin. Cerrar antes de la Fase C.
-- [ ] **Documentación de la pieza**: al integrarla (Fase C) hay que actualizar
-  `ABDShared/README.md` y `Docs/integration/INTEGRATION_GUIDE.md` según la Fase 6 de
-  `Docs/architecture/DSP_MODULE_PROMOTION_WORKFLOW.md`. No se hace ahora para no ensuciar el
-  repo compartido con una pieza que aún no consume nadie.
+- [x] **Decisión pendiente (D-A0)** — **Decidido (ADR-007)**: el 6/60 no usan `LfoAnalog` con el
+  fade 40/60; el shim `JunoLfoProfile` calcula el **RC del circuito** (`delayTauSeconds`) y el 106
+  sigue con su rama de firmware. No se añadió `setDelayShape` porque el perfil resuelve el caso sin
+  tocar el motor genérico compartido.
+- [x] **Documentación de la pieza** — **Hecho (2026-11-13)**: `Docs/integration/INTEGRATION_GUIDE.md`
+  gana la **§7** con snippets de `JunoLfoProfile` y `JunoDcoLfoDepth`, y `ABDShared/README.md` la
+  tabla de módulos header-only. **No** se creó guía aparte para `JunoDcoLfoDepth` (Fase 6.3): la
+  tabla y su procedencia viven en el propio header y la guía enlaza a él.
 
 ---
 
@@ -626,7 +626,8 @@ centroide con 8 sondas es un indicador de brillo, no un analizador de espectro.
 ### 18.10 Lo que este sprint NO toca
 
 - **`vcfEnvRange`** (N5): funciona; el ×0,5 es documental.
-- **La velocidad del coro**: tres fuentes, tres números (§7.2 del informe del 106).
+- **La velocidad del coro** — *ya no*: se cerró después del sprint contra la rama activa de KR-106
+  (0,514 / 0,842 / 7,85 Hz y centro 3,30 ms; §12 del informe del 60/6).
 - **`adsrDacSteps`**: 8 bits de DAC frente a 14 internos, sin medir el escalonado.
 - **El tipo de `hpfFreq`**: prohibido por B3/F1.
 - **Nada de `ABDShared` que no sea añadir fichero nuevo** hasta que haya consumidor: el HPF, el
@@ -651,3 +652,27 @@ H   docs: calibration reference, contracts, informative reports        [HECHO]
 
 Cada commit lleva su gate en el mensaje (qué se midió y qué se movió). Si un gate no se puede
 cerrar, no se abre la fase siguiente: se deja la rama parada y se anota aquí.
+
+---
+
+### 18.12 Cierre posterior del coro (2026-11-13)
+
+Fuera del sprint, con las referencias que llegaron después:
+
+- **Coro**: `chorusLfoRate` 0,513 → **0,514**, `chorusLfoRateII` 0,78 → **0,842**,
+  `chorusBothRate` 7,7 → **7,85**, `chorusDelayI` 3,20 → **3,30 ms**. Salen de la rama **activa** de
+  KR-106 (`KR106Chorus.h:424-431`), no de su comentario de cabecera ni de su README, que se
+  contradicen entre sí (§12 del informe del 60/6).
+- **Línea base regenerada** (18 filas): el coro cambia de sonido en los tres modelos y las huellas
+  viejas ya no valen. La razón queda anotada en `Tests/baseline/README.md`.
+- **Lo que sigue sin tocar**: `lfoDelayMax` (3,0 s nuestro, 1,5 s sin medir en KR-106, 2 s en el
+  manual del 60) y `kybdTracking` → los dos necesitan medida.
+
+### 18.13 Fuentes externas evaluadas
+
+- **KR-106 (Ultramaster)**: misma ascendencia que nuestro `ChorusBBD`; adoptados sus números de coro.
+- **junox / junologue**: coro con los mismos números salvo I+II; LFO con rampa lineal (no RC);
+  envolvente del 60 al doble de larga que el manual.
+- **Manuales de Roland**: desmintieron que el PWM MODE de tres posiciones fuera solo del 106
+  (18.3) y dieron los rangos del ENV y del LFO del 60.
+- **Banco de fábrica del 60 (56 patches)**: pendiente como fixture de render, no importado.

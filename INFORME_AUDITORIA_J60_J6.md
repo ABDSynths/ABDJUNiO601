@@ -240,18 +240,23 @@ Referencias locales en `D:/desarrollos/ABDSynths/_RESOURCES/juno/`:
 - **HPF del 106** — `KR106_HPF.h:52-62`: pos0 = −1 (bass boost), pos1 = 0 (FLAT), 236, 754 Hz, idéntico a `ABDShared`. El `BassBoostFilter` de KR-106 usa los mismos componentes que el de ABDShared y su ganancia DC es 1 + (R45/R44)·(1+Rf/Rg) = 3,35 → **+10,5 dB**, que es lo que dice el tooltip del plugin. FM-106 lo cita como "+9.4 dB shelf @ 103 Hz"; son la misma curva medida de dos maneras.
 - **PWM del 106 = 2 posiciones** — la ficha de Roland dice "PWM Mode Switch (LFO/MANUAL)". KR-106 le añade una tercera (ENV, `KR106Voice.h:65`), que **no** es canónica en el 106. Confirma que la J4 (PWM ENV) es un hueco **exclusivo** de los builds 60 y 6.
 
-### 7.2 Lo que queda en conflicto [A CONFIRMAR]
+### 7.2 Lo que estaba en conflicto y ya no lo está
 
-- **Velocidad del coro**: tres fuentes, tres números.
+- **Velocidad del coro → RESUELTO (2026-11-13).** El número bueno es el de la rama **activa** de
+  KR-106 (`KR106Chorus.h:424-431`), no el del comentario de cabecera:
 
-  | Fuente | Chorus I | Chorus II | I+II |
-  |---|---|---|---|
-  | Plugin (`CalibrationSettings.cpp:143-145`) | 0,513 Hz | 0,78 Hz | 7,7 Hz |
-  | KR-106 (`KR106Chorus.h:59-63`) | **0,393 Hz** (medido: 2,543/2,552 s) | 0,797 Hz | 8,00 Hz |
-  | FM-106 (`README.md`) | 0,51 Hz | 0,86 Hz | 9,75 Hz |
-  | junox/junologue (`Chorus.hpp:161-171`) | 0,513 Hz | **0,863 Hz** | **9,75 Hz** |
+  | Fuente | Chorus I | Chorus II | I+II | Nota |
+  |---|---|---|---|---|
+  | **KR-106 (activo)** | 0,514 Hz | **0,842 Hz** | **7,85 Hz** | I: medida «lfrancis J106». II y I+II: «verified J6» |
+  | KR-106 (histórico) | 0,393 Hz | 0,797 Hz | 8,00 Hz | I medido en un **J6**; II y I+II «inherited, not re-verified» |
+  | junox / junologue | 0,513 | 0,863 | 9,75 | el I+II no cuadra con nada |
+  | FM-106 | 0,51 | 0,86 | 9,75 | ídem |
+  | Plugin (antes) | 0,513 | 0,78 | 7,7 | port de una versión anterior de KR-106 |
+  | **Plugin (ahora)** | **0,514** | **0,842** | **7,85** | + retardo base I **3,30 ms** (medido) |
 
-  El plugin coincide con FM-106 y con junox en el I, y **en I+II no coincide con nadie**: 7,7 Hz frente a 8,00 (KR-106), 9,75 (FM-106) y 9,75 (junox). Ojo: el análisis previo del propio repo (`ANALISIS_KR106.md:381,706`) da 0,514 Hz igual que el plugin; la 0,393 Hz es una revisión posterior de KR-106 y es la única con medida documentada (autocorrelación de la envolvente de un seno de 137 Hz y otro de 1 kHz en una unidad real). No tocar `chorusLfoRate` sin medir: hay que decidir qué lectura es la buena, pero con la cuarta fuente el I+II del plugin pasa a ser el único número sin respaldo (§10).
+  Detalle en §12. Queda **cerrado** salvo reverificar II y I+II sobre otra unidad, que es deuda del
+  propio KR-106, no nuestra.
+
 - **ADSR del 60**: ni KR-106 ni FM-106 traen tabla propia del Juno-60; KR-106 usa la del 6 para ambos modelos. La sospecha de §2.3 (que el 60 merezca tabla propia) sigue sin resolver por falta de medidas.
 
 ---
@@ -333,7 +338,7 @@ Orden recomendado: **N2 → J1 → F1+J4 → F2+J2 → F3+N1 → F4 → J3 (sin 
 | §2.3 ADSR del 60 con tablas del 6 | Sin tocar: `kJ60` sigue usando `AttackTauJ6` / `DecRelTauJ6`. | **Abierto** — falta medida del 60. |
 | §4 resonancia del 60 con la curva del 6 | Sin tocar (`ResK_J6` + `SoftClipK`). | **Abierto** — no hay tabla propia del 60. |
 | §5 `vcaLevel` en el 6 | Sin tocar: el knob sigue existiendo en el build 6. | **Abierto** — decidir si es un extra o se oculta. |
-| §7.2 Velocidad del coro | F9 arregló el ruteo de la calibración; el valor sigue en duda. | **Abierto**. |
+| §7.2 Velocidad del coro | **Cerrado**: 0,514 / 0,842 / 7,85 Hz, los valores de la rama activa de KR-106 (§12); el 0,393 era una medida en J6 que ellos mismos desactivaron. Retardo base I a 3,30 ms. | **Resuelto**. |
 | §7.2 Profundidad del LFO (N1) | **Cerrado**: tabla medida de 11 puntos (máx. 2,526 st) repartida por modelo en `JunoDcoLfoDepth.h`. | **Resuelto y con test**. |
 | J3 HPF continuo del 6 | **Cerrado sin cambiar el tipo de `hpfFreq`**: parámetro nuevo `hpfFreqFine` y reparto escalón + fracción sobre la curva PCHIP. | **Resuelto y con test**. |
 | F11 arp en builds sin arp | **Cerrado**: la puerta mira el modelo de destino, no solo el parámetro. | **Resuelto**. |
@@ -455,3 +460,67 @@ aquí: convertir 27 campos de panel a los ~45 parámetros normalizados obliga a 
 `parameterReader.js` (suavizado de parámetros), `biquad.js`, `ladderFilter.js` y el resto del motor
 JS son el mismo código que el port de SuperCollider revisado en §10: sin números nuevos de coro ni de
 DCO. El filtro sigue siendo un ladder Moog, no el IR3109 del 60 (§10.5).
+
+---
+
+## 12. KR-106 a fondo: el coro queda resuelto (2026-11-13)
+
+Referencia local: `_RESOURCES/juno/ultramaster_kr106-main/` (Ultramaster KR-106, GPL-3.0,
+<https://github.com/kayrockscreenprinting/ultramaster_kr106>), plugin JUCE con dos modos de
+calibración («1984», firmware + esquemas; «1982», circuito + medidas del propio Juno-6), 128 presets
+decodificados de SYSEX y 112 del 60. Es la fuente de la que salió nuestro `ChorusBBD` (profundidades
+y ganancias son idénticas), así que **es la referencia más próxima** y merecía una lectura del código,
+no solo del README.
+
+### 12.1 Su documentación y su código no dicen lo mismo
+
+| Dónde | I | II | I+II |
+|---|---|---|---|
+| `docs/DSP_ARCHITECTURE.md:258-268` | 0,513 Hz | 0,863 Hz | «both taps, independent» |
+| Cabecera de `Source/DSP/KR106Chorus.h:61-63` | 0,393 Hz | 0,797 Hz | 8,00 Hz |
+| **Rama activa** (`KR106Chorus.h:424-431`) | **0,514 Hz** | **0,842 Hz** | **7,85 Hz** |
+
+La cabecera explica la diferencia: «Chorus II and Chorus I+II rates come from earlier measurements
+made before the current measurement hygiene and should be re-verified». Y la rama activa documenta
+la procedencia de cada número: I = «lfrancis J106 rate»; II y I+II = «verified J6». El 0,393 está
+comentado en la línea anterior con la nota «verified J6»: era una medida en un **Juno-6**, no en un
+106, y ellos no la usan.
+
+### 12.2 Lo que se adopta
+
+| Dato | Antes | Ahora | Por qué |
+|---|---|---|---|
+| Chorus I | 0,513 Hz | **0,514 Hz** | medida lfrancis sobre 106 |
+| Chorus II | 0,78 Hz | **0,842 Hz** | «verified J6»; junox da 0,863, FM-106 0,86 |
+| I+II | 7,7 Hz | **7,85 Hz** | «verified J6»; el doc de junox (9,75) no lo sostiene nadie más |
+| Retardo base I | 3,20 ms | **3,30 ms** | medido por el *click* de hardware (`kCenterDelayMs`) |
+| Profundidades | 2,13 / 1,71 / 0,236 ms | sin cambio | ya eran las de KR-106 |
+| Ganancias IC6 | 0,863 / 1,257 | sin cambio | ídem |
+| Filtro post-BBD | 9 661 Hz | sin cambio | ídem (`calFilterCutoff` de la clase) |
+
+**No se adopta** su I+II documentado como «two independent taps»: la implementación activa usa **una
+sola LFO a 7,85 Hz** (`KR106Chorus.h:796`). Se copia lo que hace el código, no lo que promete el
+documento.
+
+Efecto: el coro cambia de sonido en los tres modelos → **línea base regenerada** (18 filas), con la
+razón anotada en `Tests/baseline/README.md`.
+
+### 12.3 Lo que confirma y lo que deja abierto
+
+- **Confirma ADR-007**: `KR106LFO.h:10-13` dice que el 6 usa **RC exponencial** y que el 106 usa la
+  rama de firmware. Además `lfoFreqJ60 = lfoFreqJ6` y `lfoDelayJ60 = lfoDelayJ6`: el 60 comparte
+  circuito con el 6, con la salvedad del potenciómetro 50KA (un TODO suyo que es el mismo
+  [A CONFIRMAR] nuestro).
+- **Deja abierto el delay del LFO**: su `lfoDelayJ6(t) = 1,5·t` lleva un `FIXME` de medición
+  pendiente; el manual del 60 dice **0–2 s**; nosotros usamos 3,0 s. Tres números y ninguno medido:
+  sigue **[A CONFIRMAR]**, y no se toca.
+- **Nuestro `chorusLfoRate` ya no está «en duda»**: la duda venía de comparar nuestra copia (0,513)
+  con el comentario viejo de KR-106 (0,393). Con la rama activa, coinciden.
+- **Un `calibration.json` existente conserva los números viejos.** `CalibrationSettings::load()`
+  pisa los defaults con el fichero del usuario, así que los valores nuevos solo entran sin fichero o
+  tras un reset de calibración. Se deja así a propósito (no se toca el estado guardado de nadie);
+  queda anotado para que no parezca que el cambio no llegó.
+- **El escenario `chorusI` de la línea base estaba muerto**: el rig usa los defaults de
+  `SynthParams`, que se habían quedado atrás, así que la huella no se movía al cambiar la
+  calibración. Ahora hay test de paridad ("Juno chorus defaults") y las 18 huellas se re-grabaron
+  con el coro nuevo: `chorusI` se mueve un 2–7 % en `zcr` y `centroid` en los tres modelos.
