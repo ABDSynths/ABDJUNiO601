@@ -1,0 +1,339 @@
+# Auditoría JUNiO 601 — Juno-60 y Juno-6: parámetros y cadena de audio
+
+**Fecha:** 2026-11-12
+**Alcance:** builds `JUNO_TARGET_MODEL=2` (Juno-60, macro `COMPILING_JUNO60`) y `JUNO_TARGET_MODEL=3` (Juno-6, macro `COMPILING_JUNO6`).
+**Método:** lectura estática del código del repo **más** `D:/desarrollos/ABDSynths/ABDShared` (autorizado en esta sesión) y fichas técnicas de Roland para fijar qué es canónico. **No se ha compilado, no se ha ejecutado audio y no se ha modificado código.**
+**Documento hermano:** `INFORME_AUDITORIA_J106.md` (misma plantilla). Aquí sólo se detalla lo que **cambia** respecto del 106; lo compartido no se repite.
+
+Cada afirmación lleva `ruta:línea`. Niveles: **[CIERTO]** deducible del código · **[A CONFIRMAR]** hardware o medición.
+
+### Fuentes de hardware usadas
+
+- Juno-60: <https://support.roland.com/hc/en-us/articles/201955179-JUNO-60-Technical-Specifications>
+- Juno-6: <https://support.roland.com/hc/en-us/articles/201927199-Juno-6-Technical-Specifications>
+- Juno-6 manual: <http://cdn.roland.com/assets/media/pdf/JUNO-6_OM.pdf>
+
+### Correcciones a supuestos previos (importante)
+
+Antes de leer las fichas asumí tres cosas **falsas** que conviene dejar escritas porque cambian la auditoría:
+
+1. **El Juno-6 SÍ tiene chorus** (OFF / I / II) y **SÍ tiene arpegiador** (Mode / Range / Rate / On-Off / Hold). La ficha lista "CHORUS Mode Switch (OFF, I, II)" y el manual de servicio incluye el ajuste de "BBD BIAS … CONTROLS: CHORUS 1".
+2. **El Juno-60 SÍ tiene arpegiador** (Mode UP / UP&DOWN / DOWN, Range 1/2/3, Rate 1.5–50 Hz, On/Off, Hold, entrada de clock).
+3. **El Juno-60 SÍ tiene LFO→VCF y polaridad de ENV en el VCF.** La ficha resumida de Roland (`support.roland.com`, listado de VCF) los omite, pero el **manual de servicio** del 60 los documenta explícitamente: bloque "ENV POLARITY" y "VCF LFO DEPTH" en el esquema (IC21 BA662 → `VCF LFO`), tabla de potenciómetros con "2 VCF LFO Depth", y en las REMARKS del manual de usuario "VCF ENV Polarity switch N = NORMAL / I = INVERTED". Es decir: **los tres modelos comparten el mismo juego de controles de VCF** (FREQ, RES, ENV, LFO, KYBD + polaridad), así que el panel actual del plugin es correcto en esa sección. La hipótesis inicial de este informe (J5) se retira; ver §4.
+
+La diferencia real entre los tres está en **PWM MODE** (el 60 y el 6 tienen 3 posiciones ENV/MAN/LFO; el 106 tiene 2, LFO/MAN), en el **LFO** (analógico, 0,3–20 Hz nominales, 0,14–21,1 Hz medidos, y trigger AUTO/MAN en 6/60; firmware 0,04–29,8 Hz en el 106) y en **POLY/UNISON/PORTA** (sólo el 106).
+
+---
+
+## 0. Resumen ejecutivo
+
+Los builds 60 y 6 comparten el 95 % del motor con el 106, así que **heredan todos los defectos del informe del 106** (F1 PWM invertido, F2 LFO, F3 doble profundidad, F4 carga de presets, F5 drift muerto, F6 ruido, etc.) sin repetirlos aquí. Lo específico de estos dos modelos:
+
+| # | Defecto | Modelo | Gravedad |
+|---|---------|--------|----------|
+| J1 | `dcoModel == 0` (J6) **anula el sub-osc y el PWM** | J6 | **Crítica** |
+| J2 | No existe LFO analógico: el 6 y el 60 usan el LFO de firmware del 106 | J6/J60 | **Alta** |
+| J3 | HPF del Juno-6 reducido a **4 escalones** (el hardware es continuo) | J6 | Alta |
+| J4 | Falta el modo **PWM = ENV** (el 6 y el 60 tienen 3 posiciones, no 2) | J6/J60 | Alta |
+| J6 | Envolvente: kJ6 y kJ60 son **la misma tabla** y se les aplica la **cuantización DAC del 106** | J6/J60 | Media |
+| J7 | El coro del 60 y del 6 es el **perfil del 106** (documentado como idéntico por diseño) | J60/J6 | Media |
+| J8 | Etiquetas del arpegiador desordenadas en el panel; sin HOLD | J6/J60 | Baja |
+| J9 | `polyMode` 2/3 (POLY II / UNISON) disponible en los tres builds, aunque el 60 y el 6 no lo tienen | J60/J6 | Baja |
+
+---
+
+## 1. Cómo está montado el multi-modelo
+
+- Un ejecutable por modelo; `targetModel` se hornea en compilación (`Source/Core/JunoEngine.h`: `int targetModel = JUNO_TARGET_MODEL;`).
+- Las macros `GET_MODEL_*` fijan cada sección al modelo del build (`Source/Core/SynthParams.h:250-280`: bloques J106 `:250-256`, J60 `:260-266`, J6 `:270-280`).
+- La calibración se resuelve por sufijo con `getValueForModel(id, model)` → `_J6` / `_J60` / `_J106`, con **fallback al id base** (`Source/Core/CalibrationSettings.cpp:270-286`).
+- **Trampa de numeración [CIERTO]:** conviven dos escalas. Para `modelXxx` y `getValueForModel`, **0=J6, 1=J60, 2=J106**. Para `JUNO_TARGET_MODEL`, **0=SuperSix, 1=J106, 2=J60, 3=J6** (`CMakeLists.txt:9-20`). Cualquier `switch` nuevo sobre "modelo" es una fuente de bug asegurada.
+
+---
+
+## 2. Qué cambia en la cadena de audio
+
+El orden de bloques es idéntico al del 106 (§1 del informe hermano). Lo que cambia es el contenido de tres etapas:
+
+### 2.1 HPF (verificado en ABDShared)
+
+`D:/desarrollos/ABDSynths/ABDShared/Code/DspCore/DspJunoHPF.h`
+
+| Modo | pos 0 | pos 1 | pos 2 | pos 3 | Implementación |
+|---|---|---|---|---|---|
+| **J106** | Bass Boost (biquad derivado del circuito) | FLAT | 236 Hz | 754 Hz | `getJuno106HPFFreq` (`:63-83`) + `BassBoostFilter` (`:127-208`) |
+| **J60** | FLAT (bypass) | 122 Hz | 269 Hz | 571 Hz | `getJuno60HPFFreq` (`:41-61`), conmutación CD4051B |
+| **J6** | 38,6 Hz | 405,6 Hz | 537,3 Hz | 1394,2 Hz | PCHIP de 11 puntos medidos, 38,6–1394,2 Hz (`:85-123`); los 4 valores son los que salen de pos/3 (calculado con la misma fórmula del fichero) |
+
+- El 106 y el 60 comparten el 1-polo TPT (`JunoHPFSwitched::process`, `:317-338`); el J6 entra por `setContinuousPosition` (`:296-301`).
+- **[CIERTO] El HPF del Juno-6 sólo tiene 4 escalones en este plugin**, porque el parámetro `hpfFreq` es un entero 0..3 (`Source/Core/PluginProcessor.cpp:597`) y `setPosition` hace `pos/3.0f` (`DspJunoHPF.h:267`). El hardware del 6 es un mando continuo de 11 puntos medidos: los 4 escalones quedan en 38,6 / 405,6 / 537,3 / 1394,2 Hz, así que **el tramo útil del mando (400–600 Hz, donde están 6 de los 11 puntos) se comprime en un solo paso** y luego salta a 1394 Hz.
+- **[CIERTO] Posición FLAT del 106 = calibrar a 0:** `setPosition` usa `freq1Hz >= 0.f` para pos 1 (`DspJunoHPF.h:284`; el 60 usa `> 0.f` en `:274`). La tripleta `hpfFreq1` está registrada con defaults **J6=122, J60=122, J106=0** (`regTripleWithDefaults`, `CalibrationSettings.cpp:66` y `:182`), así que el 0 del 106 es intencionado. Sigue siendo frágil: el *tooltip* de esa misma calibración dice "Hardware: 122 Hz" (el valor del 60), y si alguien lo copia al 106, la posición 1 deja de ser plana y aparece un HPF de 122 Hz.
+- **[CIERTO]** `setPosition` recalcula coeficientes cada bloque (`Source/Synth/JunoVoice.cpp` → `updateHPF`) pero **no resetea `hpState`** al cambiar de posición: pequeño transitorio al conmutar.
+
+### 2.2 VCF
+
+- J6 y J60 usan la curva de resonancia `ResK_J6` + `SoftClipK`, no el polinomio del 106 (`Source/Synth/JunoVCF.cpp:195-200`, controlado por `mJ106Res`). Coherente: los tres usan IR3109/80017A de la misma familia. **[A CONFIRMAR]** si el 60 necesita su propia curva (el proyecto no la tiene).
+- Los tres tienen **LFO→VCF y polaridad de ENV** (el 60 con switch NORM/INV y pot "VCF LFO Depth", ver manual de servicio; la ficha resumen los omite). El DSP no distingue por modelo y hace bien: `lfoToVCF` y `vcfPolarity` funcionan en los tres builds (`JunoVoice.cpp:507-519`).
+
+### 2.3 Envolvente
+
+Contexto de hardware (KR-106, `docs/ADSR_SPEC.md:9-11,113`): el 6 y el 60 usan el **IR3R01**, un generador de envolvente **analógico** (47 nF, referencia +7,5 V, tau 2 ms–3 s en ataque y 2 ms–12 s en decay/release) con salida **continua, sin escalones**. El 106 sustituyó el IR3R01 por una envolvente calculada por el D7811G y sacada por un **DAC de 8 bits** cada ~4,2 ms. Esa es la razón de fondo de J6: el plugin aplica la cuantización del 106 a un circuito que en el 6/60 no la tiene.
+
+- `ADSRMode::kJ6` y `kJ60` comparten **exactamente** el mismo camino y las **mismas tablas medidas del Juno-6**: `AttackTauJ6` (11 puntos, interpolación logarítmica) y `DecRelTauJ6` (ajuste exponencial) en `Source/Synth/JunoADSR.cpp:66-81`, usadas en las tres ramas `else // kJ6 or kJ60` de `setAttackRaw/setDecayRaw/setReleaseRaw` (`:99-133`). No hay tabla del 60, y las calibraciones `_J60` de ADSR no se consultan para las curvas. **[A CONFIRMAR]** si el 60 difiere lo suficiente como para justificar tabla propia.
+- **[CIERTO] La cuantización de DAC se aplica también a las envolventes analógicas:** `adsrDacSteps` vale **1024** por defecto (`CalibrationSettings.cpp:132`), se pasa a cada voz (`JunoVoice.cpp:268`) y se aplica **sin condición de modelo** (`JunoADSR.cpp:315-319`). En un 6/60 la envolvente del IR3R01 es continua: 1024 escalones es un artefacto digital del 106, y además con una resolución que no es la del hardware (14 bits internos según el análisis previo del repo, 8 bits en el DAC de salida según KR-106; ver §7.2 del informe del 106).
+- **[CIERTO] Calibraciones muertas:** `attackFactor` sólo se asigna (`JunoADSR.cpp:176`) y `overshoot` sólo existe en la cabecera (`JunoADSR.h:66,105`); ningún `process()` los lee. No afectan a nada en ningún modo.
+
+### 2.4 LFO
+
+**[CIERTO] No existe un LFO de 6/60.** `JunoLFO` es siempre el modelo de firmware del 106: triángulo por acumulador de 14 bits, tick a `lfoTickRateMs`/`adsrMcuRate` (4,2335 ms) y tablas ROM de 7 bits (`Source/Synth/JunoLFO.cpp:118-210`). No hay rama por modelo en ningún punto (`grep -rn "GET_MODEL_LFO" Source/` → vacío).
+Consecuencias en los builds 6 y 60: la velocidad sale de la tabla del 106 (el hardware del 60/6 va de **0,3 a 20 Hz** nominales — 0,14 a 21,1 Hz medidos, según el modelo de circuito de KR-106 — en un mando continuo), el delay usa la curva de holdoff del firmware (el hardware llega a **2 s**), y el **TRIGGER MODE AUTO/MAN** del 60/6 no existe como parámetro (sólo hay un botón `lfoTrig` que además está muerto, ver F2 del informe del 106).
+
+### 2.5 Coro
+
+- El motor es el mismo `ChorusBBD` en los tres builds y **el modelo no lo desactiva**: comentario explícito en `Source/Core/JunoEngine.cpp:285-286` ("J6, J60 y J106 tienen chorus hardware: el modelo no lo desactiva"). El parámetro `modelChorus` no interviene en el audio.
+- La calibración del coro **sí** está escalada por modelo (`getValueForModel("chorusDelayI"…)`, `ProcessorState.cpp:177-179`): el mecanismo existe; lo que falta son datos distintos. Hoy los valores son idénticos para los tres (lo documenta el módulo compartido, punto siguiente).
+- **El propio módulo compartido lo documenta**: `ABDShared/Code/DspEffects/profiles/JunoBbdProfile.h:26-45` explica que `ChorusModel{J60,J106}` existe, que `process()` **nunca lo lee**, y que las calibraciones por triplicado dan hoy los mismos números, así que **J60 y J106 suenan igual**. Es una decisión consciente ("no inventar una diferencia que no existe"), no un olvido.
+- Para el Juno-6 el coro sí es canónico (lo tiene), pero hereda los mismos números y el modo `I+II` a 7,7 Hz del 106.
+
+### 2.6 Arpegiador
+
+- Sí es canónico en el 6 y en el 60. La curva de velocidad es la del circuito RC del 60 (`ABDShared/Code/SynthCore/ArpeggiatorJuno.h:94-101`): 1,55–48,5 Hz, que **coincide con la ficha** (1,5–50 Hz). `arpRate` 0,5 → ~3 Hz.
+- Modos: `mMode` 0=Up, 1=Up/Down, 2=Down (`ArpeggiatorJuno.h:70`), igual que `SynthParams::arpMode` (`SynthParams.h:226`).
+- **[CIERTO] Etiquetas del panel desordenadas:** el UI pinta `UP / DN / U/D` por índice (`Source/UI/WebUI/index.html:365-371`) y el DSP interpreta 0=Up, 1=Up/Down, 2=Down ⇒ el centro dice "DN" cuando suena Up/Down y la derecha dice "U/D" cuando suena Down.
+- **Falta HOLD:** el 6 y el 60 tienen switch HOLD; el panel sólo tiene `arpEnabled` y `arpSync` (`index.html:349-362`) y el motor compartido no implementa hold (no hay `mHold` en `ArpeggiatorJuno.h`).
+- `arpDivision` (0..8, def. 6 = 1/16) sólo se usa con `arpSync` encendido (`JunoEngine.cpp:197-209`); sin sync manda `mRate` = `arpRate(params.arpRate)` (`:201`) ✓.
+
+---
+
+## 3. Parámetro por parámetro: lo que cambia respecto del 106
+
+Sólo las filas con diferencia. El resto se comporta como en el informe del 106.
+
+| Control | id | J106 | J60 | J6 | Estado en 60/6 |
+|---|---|---|---|---|---|
+| RANGE 16'/8'/4' | `dcoRange` | ✓ | ✓ | ✓ | OK (mismo bug F4 al cargar preset) |
+| **SUB** | `subOsc` | slider | slider | **anulado** | **J1**: `JunoDCO.cpp:188-189` fuerza `effectiveSubLevel = 0` si `dcoModel == 0`. El Juno-6 **sí** tiene Sub Osc Level (ficha). ⇒ sub inaudible en el build 6 |
+| **PWM** | `pwm` | ✓ | ✓ | **anulado** | **J1**: mismo bloque fuerza `effectivePWM = 0.5` ⇒ el slider PWM no hace nada en el build 6 |
+| MODE PWM | `pwmMode` | LFO/MAN (2) | ENV/MAN/LFO (3) | ENV/MAN/LFO (3) | **J4**: el parámetro es 0..1 y el DSP sólo implementa MAN/LFO (`JunoDCO.cpp:206-209`, que además fuerza MAN si `dcoModel == 0`). Falta la fuente **ENV** en los dos |
+| LFO (a DCO) | `lfoToDCO` | ✓ | ✓ | ✓ | OK (con F3) |
+| LFO RATE/DELAY | `lfoRate`, `lfoDelay` | firmware 0,04–29,8 Hz | analógico 0,3–20 Hz (nom.) | analógico | **J2**: siempre modelo 106 (×2,3 a mitad de mando) |
+| Trigger LFO | `lfoTrig` | botón | AUTO/MAN | AUTO/MAN | **J2**: no existe el modo AUTO/MAN; el botón está muerto |
+| HPF | `hpfFreq` | 4 pos. (pos0 bass boost) | 4 pos. (pos0 flat) | **continuo** | **J3**: en el build 6 se queda en 4 escalones por ser parámetro entero |
+| VCF LFO | `lfoToVCF` | ✓ | ✓ | ✓ | OK en los tres (manual de servicio del 60) |
+| VCF ENV ± | `vcfPolarity` | ✓ | ✓ | ✓ | OK en los tres (switch NORM/INV del 60) |
+| VCF ENV/KYBD | `envAmount`, `kybdTracking` | ✓ | ✓ | ✓ | OK |
+| VCA ENV/GATE | `vcaMode` | ✓ | ✓ | ✓ | OK |
+| VCA LEVEL | `vcaLevel` | no existe | ✓ | **[A CONFIRMAR]** | Canónico en el 60 (ficha: "VCA Level knob"); la ficha del 6 sólo lista el selector de señal, así que el knob de nivel en el build 6 podría ser un extra |
+| CHORUS I/II | `chorus1/2` | ✓ | ✓ | ✓ | OK; el motor es el del 106 (J7) |
+| POLY 1/2/UNISON | `polyMode` | ✓ (POLY1/2/UNISON) | sólo POLY | sólo POLY | **J9**: `polyMode` 2 y 3 siguen activos en 60/6 (`Core/JunoVoiceManager.cpp:85-97,131-190`); `modelPoly` no se usa en el DSP |
+| PORTA | `portamentoOn` | ✓ | **no existe** | **no existe** | Correctamente desactivado: `GET_MODEL_PORTA(params) == 2` (`JunoVoice.cpp:116,365`) |
+| UNISON W/D | `unisonWidth/Detune` | ✓ | **no existe** | **no existe** | Correctamente desactivado: `GET_MODEL_UNISON == 2` (`JunoVoice.cpp:108`) |
+| VELOCITY | `velocitySens` | no existe | no existe | no existe | Activo por defecto (0,5) en los tres; ver informe del 106 |
+| AFTERTOUCH | `aftertouchToVCF` | no existe | no existe | no existe | Ídem |
+| TUNE | `tune` | ±50 cents | ±50 cents (TUNE) | +50 cents | OK de rango (con F4 al cargar) |
+| ARP | `arpEnabled/Mode/Range/Rate` | **no existe** | ✓ | ✓ | Funciona (J8 por etiquetas/HOLD) |
+| OCTAVE TRANSPOSE | — | — | DOWN/NORMAL/UP | DOWN/NORMAL/UP | **Falta**: no hay parámetro; `dcoRange` es otra cosa (16'/8'/4') |
+| MEMORY PROTECT | `memoryProtect` | ✓ | ✓ | **no existe** | Muerto en los tres (ver informe del 106) |
+
+---
+
+## 4. Hallazgos con evidencia
+
+### J1 — El build Juno-6 apaga el sub-osc y el PWM **[CIERTO, crítica]**
+
+`Source/Synth/JunoDCO.cpp:187-189`:
+
+```cpp
+// J6: no sub-oscillator, no PWM (fixed pulse width ~50% duty)
+float effectiveSubLevel = (dcoModel == 0) ? 0.0f : subLevel;
+float effectivePWM = (dcoModel == 0) ? 0.5f : pwmValue;
+```
+
+La ficha del Juno-6 lista **"Sub Oscillator Level"** y **"PWM Mode Switch (ENV/MANUAL/LFO)"** con su knob de PWM. El comentario del código es falso para el hardware y además contradice el propio panel del plugin, que en el build 6 sigue mostrando SUB, PWM y MODE (`Source/UI/WebUI/index.html:645-680`).
+**Contradicción interna [CIERTO]:** la calibración `subMixAmp` ya está registrada por modelo como (J6 **0.5942**, J60 0.5942, J106 0.75) (`CalibrationSettings.cpp:109`) y el comentario de esa tabla viene de una medida del Juno-6 ("SUB at +1.5 dB over saw"). Es decir: el proyecto guarda un nivel de sub del J6 que el DSP anula con un `? 0.0f`.
+**Referencia:** KR-106 mantiene el sub del J6 (`KR106Oscillators.h:24,74`) y además invierte el comparador del pulso entre J6 y J106 (`:80-108`), otra diferencia que el plugin no modela (usa el mismo comparador en los tres).
+**Verificación:** en un build 6, subir SUB y PWM con PULSE on no cambia nada.
+
+### J2 — No hay LFO de 6/60 **[CIERTO, alta]**
+
+Ver §2.4. `JunoLFO` no ramifica por modelo y el LFO global del motor tampoco se usa (F2 del informe del 106).
+**Cuantificado (§7.1):** el 6/60 va de 0,14 a 21,1 Hz con curva logarítmica (pot A 50K) y el 106 de 0,04 a 29,8 Hz con curva lineal a tramos (ROM). A mitad de mando el plugin da **4,76 Hz donde el 60/6 da 2,04 Hz** (×2,3), y la diferencia cambia de signo a lo largo del recorrido: no se corrige con un factor.
+**Corrección conceptual:** un LFO analógico (triángulo por integrador, rate continuo, delay RC, trigger AUTO/MAN) seleccionable por modelo, como ya hace KR-106 (`KR106LFO.h:126-167`) — en el plugin `modelLFO` **no existe** como parámetro de ruteo.
+
+### J3 — HPF del Juno-6 con 4 escalones **[CIERTO, alta]**
+
+Ver §2.1. El motor PCHIP ya está bien implementado en ABDShared; lo que falta es que el parámetro sea continuo en el build 6 (hoy `AudioParameterInt` 0..3 en `PluginProcessor.cpp:597`, y `setPosition` hace `pos/3`). Con 4 escalones los cortes quedan en 38,6 / 405,6 / 537,3 / 1394,2 Hz: medio mando recorre 130 Hz y el último paso multiplica por 2,6, así que el control se siente roto.
+
+### J4 — Falta PWM = ENV **[CIERTO, alta]**
+
+`pwmMode` es `AudioParameterInt(0,1)` (`PluginProcessor.cpp:593`) y el DSP sólo distingue `Manual` / `LFO` (`JunoDCO.cpp:206-209`). El 6 y el 60 tienen **tres** posiciones (ENV / MANUAL / LFO) según ficha y manual. La fuente ENV usaría la envolvente de la voz, que ya se calcula en `renderVoiceCycles` y se pasa al VCF (`JunoVoice.cpp:511-519`), pero no se le pasa a `dco.getNextSample`.
+**Nota:** el 106 no la tiene (2 posiciones), así que este hueco es exclusivo de los builds 6 y 60.
+
+### J5 — RETIRADO: el VCF del 60 sí tiene LFO y polaridad **[verificado, no es un defecto]**
+
+Hipótesis inicial: el 60 no tendría LFO→VCF ni switch de polaridad, y el panel los ofrecería de más. **Es falsa.** El manual de servicio del Juno-60 incluye el bloque `ENV POLARITY` y el `VCF LFO` (IC21 BA662, pot "VCF LFO Depth"), y el manual de usuario lista el switch "VCF ENV Polarity N/I". Los tres modelos comparten, por tanto, los mismos cinco controles de VCF más la polaridad, y el cableado del plugin (`JunoVoice.cpp:507-519`) es correcto para los tres.
+**Lección para el siguiente LLM:** la ficha resumen de Roland omite esos dos controles; para el 60 hay que usar el manual de servicio, no el listado de especificaciones.
+
+### J6 — Envolventes: misma tabla y cuantización DAC del 106 **[CIERTO, media]**
+
+Ver §2.3. Además, `adsrAttackFactor` y `adsrOvershoot` no se leen.
+
+### J7 — Coro del 60/6 = perfil del 106 **[CIERTO, media, decisión consciente]**
+
+Documentado en `ABDShared/.../JunoBbdProfile.h:26-45`. Si se quiere diferenciar el 60 (MN3004, otro retardo) hay que cambiar **una fila** del perfil y grabar la calibración por modelo; el mecanismo ya está.
+**Aviso (§7.2):** antes de "diferenciar" el coro hay que fijar la velocidad base, porque las tres fuentes (plugin, KR-106, FM-106) no coinciden ni en el modo I.
+
+### J8 — Arpegiador: etiquetas y HOLD **[CIERTO, baja]**
+
+Ver §2.6.
+
+### J9 — `polyMode` en 60/6 **[CIERTO, baja]**
+
+`modelPoly` no interviene en el DSP (`grep "GET_MODEL_POLY"` sólo aparece en `SynthParams.h` y en tests). En los builds 60 y 6 el panel sigue ofreciendo POLY II y, vía API/SysEx, UNISON — que ninguno de los dos tiene.
+
+---
+
+## 5. Lista de verificación para el siguiente LLM
+
+1. `grep -n "effectiveSubLevel\|effectivePWM" Source/Synth/JunoDCO.cpp` → J1.
+2. `grep -rn "GET_MODEL_LFO\|adsrAttackFactor\|setOvershoot" Source/ --include=*.cpp --include=*.h` → J2/J6 (sin lectores).
+3. `grep -n "hpfFreq" Source/Core/PluginProcessor.cpp Source/UI/WebUI/index.html` + `DspJunoHPF.h:259-301` → J3.
+4. `grep -n "pwmMode" Source/Core/PluginProcessor.cpp Source/Synth/JunoDCO.h Source/Synth/JunoDCO.cpp` → J4.
+5. ~~Comparar la ficha del 60 con el panel~~ → **J5 retirado**: el manual de servicio del 60 confirma LFO y polaridad en el VCF. No hay nada que corregir en esa sección.
+6. `grep -n "dacSteps" Source/Synth/JunoADSR.cpp` → J6.
+7. `sed -n '20,50p' ../ABDShared/Code/DspEffects/profiles/JunoBbdProfile.h` → J7.
+8. `sed -n '363,375p' Source/UI/WebUI/index.html` (etiquetas UP/DN/U/D) contra `ArpeggiatorJuno.h:70` (0=Up, 1=Up/Down, 2=Down) → J8.
+
+**Criterio de aceptación del 60/6** (cuando se corrija): en un build 60, con el juego completo de VCF (que ya es correcto), arp completo (incluido HOLD), PWM ENV disponible y coro del 60; en un build 6, con HPF continuo, sub y PWM vivos, arp completo y coro; en ambos, LFO analógico continuo (0,3–20 Hz nominales) con trigger AUTO/MAN y sin cuantización DAC en la envolvente.
+
+---
+
+## 6. Correcciones que este trabajo introduce en el informe del 106
+
+- **HPF: ya no es "no verificado"**. Queda documentado en §2.1: pos 0 = Bass Boost del 106 (biquad derivado del circuito), pos 1 = FLAT **sólo porque** `hpfFreq1_J106` vale 0 por defecto, pos 2 = 236 Hz, pos 3 = 754 Hz. El `BassBoostFilter` está implementado en `ABDShared/Code/DspCore/DspJunoHPF.h:127-208`.
+- **Coro: la igualdad J60/J106 no es un bug del consumidor**, es una decisión documentada en el módulo compartido. El defecto real del 106 sigue siendo que `modelChorus` se ignora y que las calibraciones del filtro BBD no se aplican después de `prepare`.
+- **Arpegiador:** el 60 y el 6 lo tienen; por tanto el defecto no es "que exista en el build 106" (ahí sí sobra) sino que el campo `modelArp` no se derive del build. Ver F11 del informe del 106.
+
+---
+
+## 7. Contraste con implementaciones de referencia (2026-11-12)
+
+Referencias locales en `D:/desarrollos/ABDSynths/_RESOURCES/juno/`:
+
+| Proyecto | Qué es | Qué aporta aquí |
+|---|---|---|
+| `ultramaster_kr106-main` | KR-106, emulación del Juno-106 con modelado del firmware D7811G | HPF de los tres modelos, LFO por modelo, coro, ADSR, osciladores |
+| `fm-106-main` | FM-106, firmware estilo 106 para M-VAVE FM-1 | HPF, coro, ADSR 14 bits, VCF |
+
+### 7.1 Confirma los hallazgos
+
+- **J1 (sub y PWM del J6)** — `KR106Oscillators.h:24` define `kSubAmpJ6 = 0.5942f` ("SUB at +1.5 dB over saw (J6 measurement)"), existe `mSubState` como flip-flop del sub (`:74`) y el pulso del J6 se genera con el comparador **invertido** respecto al 106 (`:80-108`, "J6: saw on (−), PWM on (+)" vs "J106: saw on (+), PWM on (−)"). Es decir: la referencia sí modela sub y PWM en el Juno-6. Y el propio plugin ya tiene la calibración correcta: `subMixAmp` está registrado como (J6 0.5942, J60 0.5942, J106 0.75) (`CalibrationSettings.cpp:109`) — el dato del sub del J6 está en la tabla y el DSP lo multiplica por 0. **Contradicción interna**, no solo discrepancia con el hardware.
+- **J2 (LFO)** — KR-106 ramifica por modelo (`KR106LFO.h:126-133`: `lfoFreq()` → `lfoFreqJ106` / `lfoFreqJ60` / `lfoFreqJ6`) y deriva el del 6 del circuito real (TA75558 + Schmitt, `:147-167`). Tabla comparativa del propio fichero (`:128-144`), en Hz según posición del mando 0–10:
+
+  | pos | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+  |---|---|---|---|---|---|---|---|---|---|---|---|
+  | J6/J60 (1982, pot A) | 0,14 | 0,27 | 0,47 | 0,78 | 1,28 | **2,04** | 3,23 | 5,07 | 7,93 | 12,55 | 21,11 |
+  | J106 (1984, ROM) | 0,04 | 1,07 | 1,99 | 2,91 | 3,84 | **4,76** | 6,26 | 7,73 | 10,95 | 18,67 | 29,76 |
+
+  En un build 60/6, con el mando a la mitad, el plugin da **4,76 Hz donde el hardware da 2,04 Hz** (×2,3). Además la curva es distinta (log del pot vs. tramos lineales del ROM), así que no se corrige con un factor de escala.
+- **J3 (HPF del J6)** — KR-106 lo documenta igual: "J6 HPF — continuous pot (measured PCHIP interpolation)" (`KR106_HPF.h:64-66`), con la misma tabla de 11 puntos. El plugin tiene el motor correcto pero le pasa un entero 0..3.
+- **HPF del 106** — `KR106_HPF.h:52-62`: pos0 = −1 (bass boost), pos1 = 0 (FLAT), 236, 754 Hz, idéntico a `ABDShared`. El `BassBoostFilter` de KR-106 usa los mismos componentes que el de ABDShared y su ganancia DC es 1 + (R45/R44)·(1+Rf/Rg) = 3,35 → **+10,5 dB**, que es lo que dice el tooltip del plugin. FM-106 lo cita como "+9.4 dB shelf @ 103 Hz"; son la misma curva medida de dos maneras.
+- **PWM del 106 = 2 posiciones** — la ficha de Roland dice "PWM Mode Switch (LFO/MANUAL)". KR-106 le añade una tercera (ENV, `KR106Voice.h:65`), que **no** es canónica en el 106. Confirma que la J4 (PWM ENV) es un hueco **exclusivo** de los builds 60 y 6.
+
+### 7.2 Lo que queda en conflicto [A CONFIRMAR]
+
+- **Velocidad del coro**: tres fuentes, tres números.
+
+  | Fuente | Chorus I | Chorus II | I+II |
+  |---|---|---|---|
+  | Plugin (`CalibrationSettings.cpp:143-145`) | 0,513 Hz | 0,78 Hz | 7,7 Hz |
+  | KR-106 (`KR106Chorus.h:59-63`) | **0,393 Hz** (medido: 2,543/2,552 s) | 0,797 Hz | 8,00 Hz |
+  | FM-106 (`README.md`) | 0,51 Hz | 0,86 Hz | 9,75 Hz |
+
+  El plugin coincide con FM-106 en el I y con nadie en I+II. Ojo: el análisis previo del propio repo (`ANALISIS_KR106.md:381,706`) da 0,514 Hz igual que el plugin; la 0,393 Hz es una revisión posterior de KR-106 y es la única con medida documentada (autocorrelación de la envolvente de un seno de 137 Hz y otro de 1 kHz en una unidad real). No tocar `chorusLfoRate` sin medir: hay que decidir qué lectura es la buena.
+- **ADSR del 60**: ni KR-106 ni FM-106 traen tabla propia del Juno-60; KR-106 usa la del 6 para ambos modelos. La sospecha de §2.3 (que el 60 merezca tabla propia) sigue sin resolver por falta de medidas.
+
+---
+
+## 8. Segunda pasada (2026-11-12)
+
+Barrido de los 65 parámetros del APVTS y de los 189 campos de `SynthParams` buscando controles que lleguen al espejo y no al DSP. **No aparece ninguna calibración muerta nueva específica del 60/6**; los builds 60 y 6 heredan los tres hallazgos del §8 del informe del 106, con este matiz:
+
+- **Rango de PWM manual (N2 del 106)**: el mapeo 5 %–95 % simétrico (`JunoDCO.cpp:206-208`) se aplica igual en los tres builds. En el build 6 hoy no se oye porque J1 anula el PWM por completo; en el 60 y en el 106 el mando debería ir de **cuadrada a 95 %**, no de 5 % a 95 %. Relevante para el 60, que es el modelo donde el PWM es más audible.
+- **`dcoLfoMaxSemitones = 4 st` sin usar (N1)**: ese ±400 cents es el dato del **106** (ficha de servicio). El 60 y el 6 tienen un mando de vibrato continuo con otro recorrido, así que al arreglar J2 hay que darle su propio máximo por modelo, no reutilizar el 4 st del 106.
+- **Falsos positivos (N4)**: `sawMixAmp`/`subMixAmp`/`audioTaperScale`/`lfoAccumMax`/… no se leen desde `SynthParams` pero sí desde `CalibrationSettings` en el DSP. No son bugs.
+
+---
+
+## 9. Si se corrige el 106, ¿qué le pasa al 60 y al 6?
+
+Esta sección responde a una pregunta concreta: de todo lo que hay que arreglar en el 106, **qué correcciones pueden empeorar los builds 60 y 6** si se aplican tal cual.
+
+### 9.0 Tres hechos que enmarcan todo
+
+1. **No hay DSP por modelo.** `JunoDCO.cpp`, `JunoVCF.cpp`, `JunoADSR.cpp`, `ChorusBBD.*` y `JunoEngine.cpp` son únicos; el modelo entra como parámetro (`dcoModel`) o por las macros `GET_MODEL_*`. Toda corrección es, por defecto, para los tres builds.
+2. **`ABDShared` lo comparten siete proyectos** (`ABDShared/README.md:5`: ABDCZ101, ABDMS2000, ABDEep, ABDJUNiO601, ABDNeural, ABDOmegaUnified, ABDPro008). Tocar `Code/DspCore/DspJunoHPF.h`, `Code/SynthCore/ArpeggiatorJuno.h` o `Code/DspEffects/profiles/JunoBbdProfile.h` saca el cambio del proyecto y afecta a los otros seis.
+3. **No hay migración de estado.** `getStateInformation` escribe `Session version = 2` (`PluginProcessor.cpp:703`) pero `setStateInformation` hace `apvts.replaceState(tree)` sin consultarla (`:723-731`). Si una corrección cambia el **significado** de un valor (no su rango), los proyectos ya guardados suenan distintos y no hay red.
+
+### 9.1 Tabla de riesgo
+
+| Corrección | Dónde | Efecto en 60/6 | Riesgo |
+|---|---|---|---|
+| **F1** PWM MODE invertido | `JunoDCO.h:26-29`, `JunoDCO.cpp:206-209` | Arreglarlo sobre el enum de 2 valores **congela la suposición equivocada** justo cuando el 60/6 necesitan 3 (J4). Y como no hay migración, invertir el enum cambia el sentido de los patches guardados (hoy 0 = MAN en el DSP, LFO en el panel) | **ALTO** |
+| **F2** LFO global muerto | `JunoVoice.cpp:443-455`, `JunoEngine.cpp:252-277` | Si se cablea el global tal cual, el 60/6 heredan la curva del 106 (**×2,3 a mitad de mando**, §7.1) y el delay de 3 s. Si además no se quita el LFO de voz, doble modulación en los tres | **ALTO** |
+| **F3** LFO→DCO aplicado dos veces | `JunoDCO.cpp:105`, `JunoVoice.cpp` | El vibrato cae a la mitad **en los tres builds**: patches ya hechos cambian | MEDIO |
+| **F4** Normalización al cargar presets | `ProcessorState.cpp:293-365` | **No hay bancos del 60/6** (solo `J106_Factory_Bank.csv`), así que no rompe fábrica. Pero el cargador es común: los patches *de usuario* del 60/6 se re-normalizarán al abrirlos | MEDIO-BAJO |
+| **F5** Drift del DCO muerto | `JunoDCO.cpp:80,91-99` | Inestabilidad de afinado en los tres. Es canónica también en el 6/60, pero cambia todos los patches | BAJO-MEDIO |
+| **F6** Ruido después del volumen | `JunoEngine.cpp:436` | El siseo deja de escalar con VOLUME en los tres | BAJO |
+| **F9** Coro: calibraciones que no llegan | `ChorusBBD.cpp`, `JunoEngine.cpp:283-297` | Si es solo **ruteo**, seguro. Si se tocan **valores**, el coro es canónico en el 6 y el 60 y hoy usan los números del 106 | BAJO / MEDIO si se tocan valores |
+| **F10** `modelChorus` ignorado | `JunoEngine.cpp:285-286` | Que el modelo seleccione perfil no cambia nada hoy: el 60 ya usa los números del 106 a propósito | BAJO |
+| **F11** Arp en el build 106 | `JunoEngine.cpp:197` | Seguro **si** se fuerza `modelArp = 2` solo cuando `targetModel == J106`. **Ojo:** `modelArp` ya no es macro, es un parámetro (`PluginProcessor.cpp:650`, `SynthParams.h:286`) y hay test que lo exige (`ModelRoutingTests.cpp:44-51`) | BAJO con cuidado |
+| **F13** `lfoTrig` muerto | UI + `JunoVoice.cpp` | El **TRIG del 60/6 es AUTO/MAN** (free-run vs retrigger por tecla), no el botón del 106. Cablearlo con la semántica del 106 da un comportamiento falso en esos builds | MEDIO |
+| **J3** HPF continuo del 6 | `PluginProcessor.cpp:597` (tipo) | Cambiar `hpfFreq` de `Int` a `Float` cambia el parámetro **para los tres** y sin migración; además el 106 y el 60 deben seguir siendo 4 posiciones conmutadas | **ALTO** |
+| **J1** Sub y PWM del 6 | `JunoDCO.cpp:188-189` | Quitar el forzado sin arreglar **N2** antes hace que el PWM del 6 arranque a *duty* 5 % (pulso casi cerrado) en lugar de cuadrada | **ALTO (por orden)** |
+| **J4** PWM = ENV | `PluginProcessor.cpp:593` 0..1 → 0..2 | Ampliar el rango cambia el dominio del parámetro: si el orden nuevo no conserva 0=LFO y 1=MAN, los presets guardados cambian de sonido | **ALTO** |
+| **N1** `dcoLfoMaxSemitones` (4 st) | calibración | Cablearlo global deja el vibrato del 60/6 corto: 4 st es dato del **106** (ficha de servicio), el 60/6 tienen otro recorrido | MEDIO |
+| **N2** PWM 50–95 % | `JunoDCO.cpp:206-208` | Aplicado a los tres, el 60 perdería el pulso estrecho si su circuito lo permite; KR-106 solo documenta 50–95 % para el **106**, y el comparador del 6 está invertido (`KR106Oscillators.h:80-108`) | MEDIO |
+| **N5** `vcfEnvRange` ×0,5 | `JunoVCF.cpp:112-114` | Hoy funciona. "Arreglar" el factor cambia el brillo de **todos** los patches | MEDIO si se toca |
+| **`adsrDacSteps`** | `CalibrationSettings.cpp:132` | Poner `dacSteps = 0` en 6/60 es correcto (IR3R01 continuo) y no afecta al 106; bajar el del 106 no afecta a 60/6 | BAJO |
+| Cualquier cosa en **ABDShared** | HPF / arp / perfil de coro | Siete proyectos | **ALTO (alcance)** |
+
+### 9.2 Dependencias de orden
+
+Dos correcciones **no pueden ir solas**:
+
+- **F1 antes de J4** dejaría el PWM en 2 posiciones y el panel del 60/6 con 3. Van juntas, y el orden debe conservar los valores existentes: `0 = LFO`, `1 = MAN`, `2 = ENV`.
+- **F2 antes de J2** cablearía el LFO del 106 en los builds 60/6. Van juntas, con rama por modelo como `KR106LFO.h:126-167`.
+- **N2 antes de J1**: sin el rango correcto, "arreglar" el sub/PWM del 6 lo hace sonar peor que ahora (pulso cerrado en vez de cuadrada).
+- **F3 junto con N1**: al quitar la doble aplicación el vibrato baja a la mitad; si además el máximo por modelo no está fijado, el rango queda sin referencia.
+
+Orden recomendado: **N2 → J1 → F1+J4 → F2+J2 → F3+N1 → F4 → J3 (sin cambiar el tipo) → resto**.
+
+### 9.3 Lo que no tocaría sin medir
+
+- **N5** (`vcfEnvRange`): funciona; el ×0,5 es cosmético/documental.
+- **Velocidad del coro**: tres fuentes, tres números (§7.2).
+- **`adsrDacSteps`**: 8 bits de DAC vs 14 bits internos, sin medir el escalonado.
+- **`hpfFreq` de tipo**: cualquier cambio de tipo rompe el estado de los tres builds sin migración.
+
+### 9.4 Lo que sale gratis
+
+- **F4** no toca ningún banco del 60/6 porque no existen: solo hay `J106_Factory_Bank.csv`.
+- **F11** se puede arreglar sin tocar al 60/6 forzando `modelArp = 2` únicamente en el build 106.
+- **F5, F6, F10, F12**: mismo comportamiento en los tres, sin riesgo específico de modelo.
+- Existen tests que cubren el DSP compartido (`Source/Core/Tests/`: `ADSRTests`, `ChorusTests`, `DCOTests`, `LfoTablesTests`, `ModelRoutingTests`); cualquier cambio en `GET_MODEL_*` o en las tablas los rompe y avisa.
+
+---
+
+## 9. Estado de los [A CONFIRMAR] tras el Sprint 18 (2026-11-13)
+
+| Punto | Qué pasó en el sprint | Estado |
+|---|---|---|
+| §2.3 ADSR del 60 con tablas del 6 | Sin tocar: `kJ60` sigue usando `AttackTauJ6` / `DecRelTauJ6`. | **Abierto** — falta medida del 60. |
+| §4 resonancia del 60 con la curva del 6 | Sin tocar (`ResK_J6` + `SoftClipK`). | **Abierto** — no hay tabla propia del 60. |
+| §5 `vcaLevel` en el 6 | Sin tocar: el knob sigue existiendo en el build 6. | **Abierto** — decidir si es un extra o se oculta. |
+| §7.2 Velocidad del coro | F9 arregló el ruteo de la calibración; el valor sigue en duda. | **Abierto**. |
+| §7.2 Profundidad del LFO (N1) | **Cerrado**: tabla medida de 11 puntos (máx. 2,526 st) repartida por modelo en `JunoDcoLfoDepth.h`. | **Resuelto y con test**. |
+| J3 HPF continuo del 6 | **Cerrado sin cambiar el tipo de `hpfFreq`**: parámetro nuevo `hpfFreqFine` y reparto escalón + fracción sobre la curva PCHIP. | **Resuelto y con test**. |
+| F11 arp en builds sin arp | **Cerrado**: la puerta mira el modelo de destino, no solo el parámetro. | **Resuelto**. |
+| F4 presets del 60/6 | **Cerrado**: el mapeo valor→0..1 es independiente del modelo; no había nada que migrar. | **Resuelto**. |

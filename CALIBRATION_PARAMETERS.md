@@ -17,7 +17,6 @@ Este documento contiene la documentación completa de todos los parámetros edit
 | `velocitySens` <br>**Velocity Sensitivity** | Multiplicador de la influencia de la velocidad de pulsación. | `0.50` | `0.00` / `1.00` | `0.01` | Float |
 | `aftertouchToVCF` <br>**Aftertouch to VCF** | Sensibilidad del filtro VCF a la presión del teclado. | `0.50` | `0.00` / `1.00` | `0.01` | Float |
 | `lcdBrightness` <br>**LCD Brightness** | Intensidad de la retroiluminación del visor de pantalla. | `0.80` | `0.00` / `1.00` | `0.10` | Float |
-| `sustainPedalInvert` <br>**Invert Sustain** | Invierte la polaridad física del pedal de sustain. | `0` (Normal) | `0` / `1` | `1.0` | Entero |
 | `masterOutputGain` <br>**Master Output Gain** | Ajuste fino de ganancia de salida global en decibelios (dB). | `0.0 dB` | `-12.0 dB` / `12.0 dB` | `0.1` | Float |
 | `masterPitchCents` <br>**Master Pitch Offset** | Afinación maestra global en cents de semitono. | `0.0` | `-100.0` / `100.0` | `0.1` | Float |
 | `midiFunction` <br>**MIDI SysEx Mode** | Nivel de transmisión MIDI (I=Notas, II=Patch, III=SysEx). | `1` | `0` / `2` | `1.0` | Entero |
@@ -44,8 +43,8 @@ Este documento contiene la documentación completa de todos los parámetros edit
 | `subMixAmp` <br>**Sub-Osc Mix Level** | Amplitud nominal del sub-oscilador (Juno-106 hardware = 0.75). | `0.75` | `0.10` / `2.00` | `0.05` |
 | `noiseMixAmp` <br>**Noise Mix Level** | Amplitud nominal del generador de ruido (Juno-106 hardware = 1.2).| `1.20` | `0.10` / `3.00` | `0.05` |
 | `audioTaperScale` <br>**Audio Taper Scale** | Pendiente exponencial de los controles (fórmula del hardware, k=3).| `3.0` | `1.0` / `6.0` | `0.1` |
-| `dcoLfoShuntK` <br>**DCO-LFO Shunt Factor**| Factor de atenuación física del slider del LFO (J106 = 5.0). | `5.0` | `1.0` / `10.0` | `0.5` |
-| `dcoLfoMaxSemitones` <br>**DCO-LFO Max Depth**| Profundidad de tono a máximo slider LFO (J106 = ±4 semitonos). | `4.0` | `1.0` / `12.0` | `0.5` |
+| `dcoLfoShuntK` <br>**DCO-LFO Shunt Factor**| Factor de atenuación física del slider del LFO (J106 = 5.0). **Solo afecta al 106**: el 6 y el 60 usan la tabla medida `JunoDcoLfoDepth.h`. | `5.0` | `1.0` / `10.0` | `0.5` |
+| `dcoLfoMaxSemitones` <br>**DCO-LFO Max Depth**| Profundidad de tono a máximo slider LFO (J106 = ±4 semitonos). **Solo afecta al 106**; el 6/60 llegan a 2,526 st por tabla medida. | `4.0` | `1.0` / `12.0` | `0.5` |
 | `oscSwitchRampMs` <br>**Osc Switch Ramp Time**| Tiempo de desvanecimiento al encender/apagar ondas (1.45 ms). | `1.45 ms` | `0.1 ms` / `10.0 ms` | `0.1` |
 | `dcoSawCurvature` <br>**DCO Saw Curvature** | Curva de carga capacitiva no lineal del diente de sierra. | `0.15` | `0.00` / `0.50` | `0.01` |
 | `dcoLfoPitchDepth` <br>**DCO Vibrato Depth** | Escala de sensibilidad del vibrato de tono del LFO maestro. | `0.40` | `0.10` / `1.00` | `0.05` |
@@ -295,3 +294,21 @@ El sintetizador permite importar y exportar datos físicos de curvas y emulacion
   ...
   10,1.00000
   ```
+
+---
+
+## Cambios del Sprint 18 (2026-11-13)
+
+- **`sustainPedalInvert` eliminado del registro.** Duplicaba `sustainInverted` (parámetro normal,
+  no calibración) y no lo leía nadie: se podía cambiar en la pestaña de calibración sin efecto
+  alguno. Los archivos de calibración antiguos siguen cargando: `load()` solo lee las claves que
+  conoce, así que la entrada sobrante se ignora y desaparece al guardar.
+- **`dcoLfoShuntK` y `dcoLfoMaxSemitones` ya se usan de verdad.** Antes estaban registrados pero
+  ningún consumidor los leía; ahora alimentan `JunoDcoLfoDepth.h` y solo afectan al Juno-106 (el 6
+  y el 60 usan una tabla medida sobre hardware).
+- **`portamentoRateST` no es una calibración.** Es un campo derivado de `SynthParams` que se
+  calcula en `Source/Core/ProcessorState.cpp:288` a partir de `lfoTickRateMs`; no está (ni debe
+  estar) en esta pestaña.
+- **Parámetros nuevos que NO son calibración** y por tanto no aparecen aquí: `hpfFreqFine` (fracción
+  del HPF continuo del Juno-6) y `arpHold` (latch del arpegiador). Viajan en el preset, no en el
+  perfil de calibración.
