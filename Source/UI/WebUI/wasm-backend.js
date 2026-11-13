@@ -274,8 +274,11 @@
 
     function setParameter(id, val) {
         state.parameterCache[id] = val;
+        // El motor WASM espera el valor del parametro, no el normalizado: pwmMode va 0/1/2
+        // (LFO/MAN/ENV), mientras que la UI manda 0 / 0,5 / 1.
+        const engineValue = (id === 'pwmMode') ? Math.round(val * 2) : val;
         if (state.workletNode) {
-            state.workletNode.port.postMessage({ type: 'set_param', paramId: id, value: val });
+            state.workletNode.port.postMessage({ type: 'set_param', paramId: id, value: engineValue });
             if (id === 'subOsc') state.workletNode.port.postMessage({ type: 'set_param', paramId: 'subOscLevel', value: val });
             if (id === 'subOscLevel') state.workletNode.port.postMessage({ type: 'set_param', paramId: 'subOsc', value: val });
             if (id === 'hpfFreq') state.workletNode.port.postMessage({ type: 'set_param', paramId: 'hpfCutoff', value: val });
@@ -320,7 +323,9 @@
     function applyPresetParameters(paramObj) {
         Object.assign(state.parameterCache, paramObj);
         if (state.workletNode) {
-            state.workletNode.port.postMessage({ type: 'set_params', params: state.parameterCache });
+            const params = { ...state.parameterCache };
+            if (params.pwmMode !== undefined) params.pwmMode = Math.round(params.pwmMode * 2);
+            state.workletNode.port.postMessage({ type: 'set_params', params });
         }
         if (typeof window.onJuceEvent === 'function') {
             window.onJuceEvent('parameterSetUpdate', paramObj);

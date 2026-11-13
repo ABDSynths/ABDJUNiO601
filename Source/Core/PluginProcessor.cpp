@@ -584,7 +584,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout ABDSimpleJuno106AudioProcess
     params.push_back(makeBool("sawOn", "DCO Saw", true));
     params.push_back(makeBool("pulseOn", "DCO Pulse", false));
     params.push_back(makeParam("pwm", "PWM Level", 0.0f, 1.0f, 0.0f));
-    params.push_back(makeIntParam("pwmMode", "PWM Mode", 0, 1, 0));
+    // Vocabulario del panel: 0 = LFO, 1 = MAN, 2 = ENV. La UI manda el valor
+    // normalizado (0 / 0,5 / 1), asi que el rango tiene que llegar a 2 o la
+    // tercera posicion se pierde al redondear (era el caso con 0..1).
+    params.push_back(makeIntParam("pwmMode", "PWM Mode", 0, 2, 0));
     params.push_back(makeParam("subOsc", "Sub Osc Level", 0.0f, 1.0f, 0.0f));
     params.push_back(makeParam("noise", "Noise Level", 0.0f, 1.0f, 0.0f));
     params.push_back(makeParam("lfoToDCO", "LFO to DCO", 0.0f, 1.0f, 0.0f));

@@ -378,23 +378,18 @@ centroide con 8 sondas es un indicador de brillo, no un analizador de espectro.
   Ahora se mapea a mano (`JunoVoice.cpp:234-241`) y el vocabulario está escrito en los dos lados:
   `SynthParams.h:15` (0 = LFO, 1 = MAN, 2 = ENV) y `JunoDCO.h:26-33` (aviso de no volver a castear).
 - [x] **B2 (parámetro).** `makeIntParam("pwmMode", "PWM Mode", 0, 2, 0)`.
-  **UI hecha (2026-11-13), y el plan original estaba equivocado.** No había "tres ticks" que
-  ocultar: el interruptor era de dos posiciones (LFO/MAN) y su JS conmutaba 0↔1 sin mirar el rango,
-  con lo que en el 106 el clic ponía la **ENV** (1,0 normalizado = 2 bruto) y MAN era inalcanzable.
-  Ahora:
-  - Tercer tick **ENV** bajo MAN (`index.html`), oculto fuera del modo de tres posiciones por
-    `.sw-unit:not(.three-way) .sw-lbl.env`.
-  - **El supuesto "solo el 106 tiene tres posiciones" era falso.** Los manuales de Roland lo
-    desmienten para el 60 y para el 6: el del 60 lista «DCO PWM mode selector switch L - LFO
-    M - MANUAL E = ENV» y sus especificaciones «PWM Mode Switch (ENV / MANUAL / LFO)»; el del 6
-    dice «When it is set to LFO or ENV…» y sus especificaciones «PWM mode switch
-    (ENV/MANUAL/LFO)». Los cuatro modelos tienen las tres posiciones.
-  - `updateModelVisibility()` pone `.three-way` **siempre**, sin mirar el modelo, y el tercer tick
-    ENV vive en el mismo interruptor para los cuatro builds.
-  - Ciclo `LFO → MAN → ENV` con paradas en 0 / 0,5 / 1 normalizados ("pivote a 50 %"): el pivote
-    sube en pasos de 19 px dentro del mismo recorrido de 54 px, sin arte nueva.
-  - Verificado en el navegador sobre el HTML servido: con modelo 60, 6 y 106 el interruptor lleva
-    `.three-way`, la etiqueta ENV está visible y el ciclo envía 0,5 / 1 / 0.
+  **Corregido (13-nov-2026).** El rango seguía en **0..1**: la UI mandaba 0 / 0,5 / 1
+  normalizados, pero el entero solo podía valer 0 o 1, así que **ENV era inalcanzable** —también
+  en el puente WASM, donde `(int)getMap` truncaba 0,5—. Ahora el rango llega a 2, el snapshot A/B
+  y el puente WASM desnormalizan, y el ciclo `LFO → MAN → ENV` llega al motor.
+  - Tercer tick **ENV** bajo MAN (`index.html`), siempre visible: el interruptor tiene tres topes
+    en los cuatro builds. El JS decide por `data-param="pwmMode"`, sin clases de estilo
+    intermedias.
+  - Los manuales de Roland: el 60 lista «LFO / MANUAL / ENV» y el 6 «ENV/MANUAL/LFO». El 106
+    tiene **dos** posiciones (su ficha: «LFO / MANUAL»); en el plugin su ENV es un extra no
+    canónico (informe del 106, §7.2).
+  - Ciclo con paradas en 0 / 0,5 / 1 normalizados ("pivote a 50 %"): el pivote sube en pasos de
+    19 px dentro del mismo recorrido de 54 px, sin arte nueva.
 - [x] **B3.** `paramSemantics = 2` al guardar y remapeo 0↔1 al restaurar, en un helper puro
   (`Source/Core/ParameterMigration.h`) con su propio test ("Juno Parameter Migration"): es un
   contrato de formato, no un detalle de implementación.

@@ -93,7 +93,7 @@ public:
         uint8_t b = 0;
 
         // Bit 0: PWM Mode (0=LFO, 1=MAN). El protocolo solo tiene un bit, asi que
-        // el modo ENV (=2) del 106 se exporta como MAN: al importar no se puede
+        // el modo ENV (=2) del 6/60 se exporta como MAN: al importar no se puede
         // recuperar. Anotado como limitacion del formato, no del motor.
         if (p.pwmMode >= 1) b |= (1 << 0);
 

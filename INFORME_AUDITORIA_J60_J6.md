@@ -429,7 +429,7 @@ que nuestro filtro derivado del 106 es más fiel en topología que el de junox. 
 
 | Dato | Manual de Roland | Nuestro modelo | Veredicto |
 |---|---|---|---|
-| PWM MODE | **ENV / MANUAL / LFO** en el 60 **y en el 6**: `JUNO-60_OM` («DCO PWM mode selector switch L - LFO M - MANUAL E = ENV»), ficha del 60 («PWM Mode Switch (ENV / MANUAL / LFO)»), `JUNO-6_OM` («When it is set to LFO or ENV…») y ficha del 6 («PWM mode switch (ENV/MANUAL/LFO)») | hasta hoy, tres posiciones solo en el 106 y el híbrido | **corregido**: `.three-way` en los cuatro builds |
+| PWM MODE | **ENV / MANUAL / LFO** en el 60 **y en el 6**: `JUNO-60_OM` («DCO PWM mode selector switch L - LFO M - MANUAL E = ENV»), ficha del 60 («PWM Mode Switch (ENV / MANUAL / LFO)»), `JUNO-6_OM` («When it is set to LFO or ENV…») y ficha del 6 («PWM mode switch (ENV/MANUAL/LFO)») | hasta hoy, tres posiciones solo en el 106 y el híbrido | **corregido**: tres topes en los cuatro builds; el 106 conserva ENV como extra no canónico (su ficha da dos) |
 | ENV del 60 | ataque **1 ms–3 s**; decay y release **2 ms–12 s** | `AttackTauJ6` (τ máx. 1,674 s) y `DecRelTauJ6` (τ máx. 9,49 s), las del 6 (`JunoADSR.cpp:71,83`) | mismo orden de magnitud; junox (19,8 s) se pasa |
 | LFO del 60 | **0,3–20 Hz**, delay **0–2 s** | perfil del circuito 0,14–21,1 Hz (`JunoLfoProfile.h:9-10`); `lfoDelayMax` **2,0 s** desde el 13-nov-2026 | el rango del circuito es más ancho que el folleto; el delay ya coincide con la ficha (§12.5) |
 | HPF del 60 | 4 posiciones (off/1/2/3) | igual | coincide |

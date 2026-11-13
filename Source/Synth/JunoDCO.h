@@ -54,7 +54,7 @@ public:
 
     // PWM
     void setPWM(float value);      // 0-1 (slider value)
-    void setPWMMode(PWMMode mode); // LFO or MAN
+    void setPWMMode(PWMMode mode); // LFO, MAN o ENV (el enum no sigue el panel)
 
     // LFO to DCO
     // (El deslizador LFO no entra aqui: ProcessorState ya lo convierte en

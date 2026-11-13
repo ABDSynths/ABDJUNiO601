@@ -1,22 +1,24 @@
+#include "../UI/WebView/WebViewEditor.h"
 #include "ABDSimpleJuno106AudioProcessor.h"
 #include "PresetManager.h"
-#include "../UI/WebView/WebViewEditor.h"
 
 //==============================================================================
 // Preset Loading
 //==============================================================================
 void ABDSimpleJuno106AudioProcessor::loadPreset(int index)
 {
-    if (presetManager) {
+    if (presetManager)
+    {
         presetManager->setCurrentPreset(index);
         auto state = presetManager->getCurrentPresetState();
-        if (state.isValid()) {
+        if (state.isValid())
+        {
             applyPresetState(state);
-            
-            updateParamsFromAPVTS(); 
+
+            updateParamsFromAPVTS();
             engine->getVoiceManager().updateParams(currentParams);
-            engine->getVoiceManager().forceUpdate(); 
-            paramsAreDirty.store(true); 
+            engine->getVoiceManager().forceUpdate();
+            paramsAreDirty.store(true);
             needsVoiceReset.store(true);
             patchDumpRequested.store(true);
         }
@@ -28,17 +30,19 @@ void ABDSimpleJuno106AudioProcessor::loadPreset(int index)
 //==============================================================================
 void ABDSimpleJuno106AudioProcessor::loadLibraryPreset(int libIdx, int presetIdx)
 {
-    if (presetManager) {
+    if (presetManager)
+    {
         // [Safety] Calculate absolute index for the 26-bank global space
         int absoluteIdx = (libIdx * 64) + presetIdx;
-        
+
         presetManager->selectLibrary(libIdx);
         presetManager->setCurrentPreset(absoluteIdx);
-        
+
         auto state = presetManager->getCurrentPresetState();
-        if (state.isValid()) {
+        if (state.isValid())
+        {
             applyPresetState(state);
-            
+
             updateParamsFromAPVTS();
             engine->getVoiceManager().updateParams(currentParams);
             engine->getVoiceManager().forceUpdate();
@@ -54,14 +58,15 @@ void ABDSimpleJuno106AudioProcessor::loadLibraryPreset(int libIdx, int presetIdx
 //==============================================================================
 void ABDSimpleJuno106AudioProcessor::randomizeSound()
 {
-    if (presetManager) {
+    if (presetManager)
+    {
         presetManager->randomizeCurrentParameters(apvts);
-        
+
         // Ensure engine is zero-latency updated
         updateParamsFromAPVTS();
         engine->getVoiceManager().updateParams(currentParams);
         engine->getVoiceManager().forceUpdate();
-        
+
         paramsAreDirty.store(true);
         requestPatchDump(); // Force full SysEx/WebUI refresh
         notifyUIOfStateChange();
@@ -69,7 +74,10 @@ void ABDSimpleJuno106AudioProcessor::randomizeSound()
 }
 
 //==============================================================================
-PresetManager* ABDSimpleJuno106AudioProcessor::getPresetManager() { return presetManager.get(); }
+PresetManager* ABDSimpleJuno106AudioProcessor::getPresetManager()
+{
+    return presetManager.get();
+}
 
 //==============================================================================
 // A/B Slot Management
@@ -79,16 +87,20 @@ void ABDSimpleJuno106AudioProcessor::switchABSlot(int slot)
     if (slot == activeSlot) return;
 
     // Save current parameters to the snapshot of the soon-to-be-inactive slot
-    if (activeSlot == 0) slotA = getMirrorParameters();
-    else                 slotB = getMirrorParameters();
+    if (activeSlot == 0)
+        slotA = getMirrorParameters();
+    else
+        slotB = getMirrorParameters();
 
-    activeSlot = slot;
+    activeSlot            = slot;
     const auto& newParams = (activeSlot == 0) ? slotA : slotB;
 
-    // Apply snapshot to APVTS (this triggers updateParamsFromAPVTS via listeners effectively)
+    // Apply snapshot to APVTS (this triggers updateParamsFromAPVTS via listeners effectively).
+    // `val` es el valor del parametro, no el normalizado: los enteros (pwmMode, dcoRange,
+    // hpfFreq) tienen rango > 1 y pasarlos crudos a setValueNotifyingHost los deforma.
     auto setParam = [&](juce::String id, float val) {
         if (auto* p = apvts.getParameter(id))
-            p->setValueNotifyingHost(val);
+            p->setValueNotifyingHost(p->getNormalisableRange().convertTo0to1(val));
     };
 
     setParam("dcoRange", (float)newParams.dcoRange);
@@ -118,13 +130,13 @@ void ABDSimpleJuno106AudioProcessor::switchABSlot(int slot)
     setParam("chorus2", newParams.chorus2 ? 1.0f : 0.0f);
 
     // Also update current metadata
-    currentParams.patchName     = newParams.patchName;
-    currentParams.author        = newParams.author;
-    currentParams.category      = newParams.category;
-    currentParams.tags          = newParams.tags;
-    currentParams.notes         = newParams.notes;
-    currentParams.creationDate  = newParams.creationDate;
-    currentParams.isFavorite    = newParams.isFavorite;
+    currentParams.patchName    = newParams.patchName;
+    currentParams.author       = newParams.author;
+    currentParams.category     = newParams.category;
+    currentParams.tags         = newParams.tags;
+    currentParams.notes        = newParams.notes;
+    currentParams.creationDate = newParams.creationDate;
+    currentParams.isFavorite   = newParams.isFavorite;
 
     notifyUIOfStateChange();
 }
@@ -132,8 +144,10 @@ void ABDSimpleJuno106AudioProcessor::switchABSlot(int slot)
 //==============================================================================
 void ABDSimpleJuno106AudioProcessor::copyCurrentToAlternateSlot()
 {
-    if (activeSlot == 0) slotB = getMirrorParameters();
-    else                 slotA = getMirrorParameters();
+    if (activeSlot == 0)
+        slotB = getMirrorParameters();
+    else
+        slotA = getMirrorParameters();
 }
 
 //==============================================================================
