@@ -524,3 +524,64 @@ razón anotada en `Tests/baseline/README.md`.
   `SynthParams`, que se habían quedado atrás, así que la huella no se movía al cambiar la
   calibración. Ahora hay test de paridad ("Juno chorus defaults") y las 18 huellas se re-grabaron
   con el coro nuevo: `chorusI` se mueve un 2–7 % en `zcr` y `centroid` en los tres modelos.
+
+---
+
+## 13. UltraMaster Juno-6 (juno6-master, 2000): el abuelo de KR-106 (2026-11-13)
+
+Fuente nueva: `_RESOURCES/juno/juno 6/juno6-master/juno6-master`, el emulador de Juno-6 de
+UltraMaster Group del año 2000, rescatado para GTK por un tercero. Es el mismo equipo que después
+firmó KR-106, así que sirve para ver **de dónde vienen** sus números. 26 años de diferencia.
+
+### 13.1 La licencia impide reutilizar código
+
+No es GPL como KR-106 ni junox: "personal use only", prohibida la redistribución y la venta
+(`juno6/juno_chorus.h:3-13`). Por eso aquí solo se leen **decisiones y estructuras**, no se copia
+ni una línea. Lo que se anota es qué hace, no cómo lo escribe.
+
+### 13.2 Lo que confirma de lo nuestro
+
+| detalle | el de 2000 | nosotros |
+|---|---|---|
+| PWM MODE | tres estados: manual, LFO y ENV (`juno_voice.C:320-333`) | tres, ya resuelto con los manuales (§11.1) |
+| fuente del PWM en LFO | el **mismo LFO global** del vibrato, escalado a 0,5–1,0 (`juno_synth.C:136-140`) | sí: el LFO abre el pulso desde el 50 % hacia arriba (`JunoDCO.cpp:247-254`) |
+| fuente del PWM en ENV | la **misma ADSR del VCF**, no una segunda (`juno_voice.C:333`) | sí, `envValue` es la envolvente del filtro |
+| tope del ciclo de trabajo | 94 % (`JunoPulse.C:125`, con el comentario "nunca llega a cero") | `pwmMaxDuty` 0,95 |
+| cadena de salida | voces → HPF → coro único (`juno_synth.C:190-213`) | HPF y coro al final, sin cambios |
+| suboscilador | el pulso a la mitad de frecuencia, a −0,67 frente a −0,5 del pulso y +0,5 de la sierra (`juno_voice.C:169-171`) | sub = pulso/2, ganancia propia |
+| polifonía | 6 por defecto (`juno6.C:65`), aunque el `.ini` que envía pide 10 | 6 |
+
+El PWM unipolar del LFO es el hallazgo útil: dos implementaciones independientes (KR-106 en 2024 y
+éste en 2000) abren el pulso desde el 50 % en vez de oscilar simétrico alrededor de él. Nuestra
+rama `LFO` ya lo hace así desde el arreglo de N2.
+
+### 13.3 Lo que no sirve como dato, y por qué
+
+- **Coro**: I 0,55 Hz, II 1,5 Hz, I+II 10 Hz (`juno_chorus.C:89-143`), sobre una línea de 30 ms
+  con centro en 15 ms (I) y 13,5 ms (II) y profundidad ±0,75 ms (`Chorus.C:33`, `juno_chorus.C:54-59`).
+  Sin interpolación: los taps son enteros. Frente a lo nuestro (0,514 / 0,842 / 7,85 Hz, centro
+  3,3 ms): el I coincide al 7 %, el II se va un 78 % y el I+II un 27 %. Son las mismas tres
+  posiciones del mando, con números que su propio equipo corrigió 24 años después: la rama activa
+  de KR-106 manda sobre ésta.
+- **LFO**: `0,0625 + 20·s^2,5` Hz (`juno_lfo.C:98-102`), o sea 0,06–20,06 Hz, con 3,6 Hz a mitad de
+  recorrido. Nuestro perfil de circuito da 0,14–21,1 Hz y 2,04 Hz a mitad: el techo coincide, la
+  curva no. La suya es una potencia inventada; la nuestra sale del potenciómetro y está contrastada
+  con la tabla de 11 puntos de KR-106.
+- **Delay del LFO**: `-log(0,9·s)·0,001` por tick de control, con tick = fs/32 (`Scheduler.h:26`),
+  más un caso especial que lo anula en 0 (`juno_lfo.C:108-113`). A 44,1 kHz eso da de 0,15 s a 6,9 s
+  y **depende de la frecuencia de muestreo**, que ya es un defecto. No resuelve nuestro `delayMaxSec`
+  de 2 s: el dato del manual sigue siendo el único válido.
+- **Envolvente**: tramos lineales de paso fijo por muestra, con la escala confesada "buena a 44100"
+  (`ADSR.C:25`, `:93-115`). No es el RC de ADR-007 ni sirve para medir tiempos.
+- **Filtro**: cascada de dos biquads Butterworth con Q hasta 60 (`ResonantLowPass.C:148-171`), y el
+  seguimiento por teclado es una recta `(f−33 Hz)/0,093424` metida dentro de la misma potencia cuarta
+  del corte (`juno_voice.C:373-395`). No es un OTA y no mide nada: nuestro `kybdTracking` sigue
+  [A CONFIRMAR].
+- **HPF**: 20 Hz a ~2,5 kHz exponencial con la Q sin ajustar (`HPF.C:44-47`, dos FIXME del autor).
+
+### 13.4 Qué se hace con esto
+
+Nada en código. Se anota como **fuente estructural** en el roadmap (18.13) y no toca ninguno de los
+[A CONFIRMAR]: no hay una sola medida en todo el proyecto, son aproximaciones de 2000. Su valor es
+que confirma la forma del PWM (tres estados, mismo LFO, envolvente compartida, pulso que se abre
+desde el 50 %) y que deja claro que los números buenos del coro son los de KR-106, no los suyos.

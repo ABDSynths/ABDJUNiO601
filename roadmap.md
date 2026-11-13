@@ -675,4 +675,10 @@ Fuera del sprint, con las referencias que llegaron después:
   envolvente del 60 al doble de larga que el manual.
 - **Manuales de Roland**: desmintieron que el PWM MODE de tres posiciones fuera solo del 106
   (18.3) y dieron los rangos del ENV y del LFO del 60.
+- **UltraMaster Juno-6 (`juno 6/juno6-master`, 2000)**: el mismo equipo que KR-106, 24 años antes.
+  Licencia de uso personal (no es GPL): no se reutiliza código, sólo se leen decisiones. Confirma la
+  forma del PWM (tres estados, mismo LFO global con pulso que abre desde el 50 %, PWM-ENV = ADSR del
+  VCF, tope de ciclo 94 %). Sus números no valen como dato: coro 0,55/1,5/10 Hz sobre 15 ms, LFO
+  `0,0625+20·s^2,5`, delay dependiente de la frecuencia de muestreo, ADSR lineal, VCF de biquads.
+  Informe §13. No resuelve ningún [A CONFIRMAR].
 - **Banco de fábrica del 60 (56 patches)**: pendiente como fixture de render, no importado.
