@@ -494,6 +494,7 @@ comentado en la línea anterior con la nota «verified J6»: era una medida en u
 | Chorus II | 0,78 Hz | **0,842 Hz** | «verified J6»; junox da 0,863, FM-106 0,86 |
 | I+II | 7,7 Hz | **7,85 Hz** | «verified J6»; el doc de junox (9,75) no lo sostiene nadie más |
 | Retardo base I | 3,20 ms | **3,30 ms** | medido por el *click* de hardware (`kCenterDelayMs`) |
+| Retardo base II | 3,30 ms | 3,30 ms | mismo centro que I: no hay asimetría medida (§12.3) |
 | Profundidades | 2,13 / 1,71 / 0,236 ms | sin cambio | ya eran las de KR-106 |
 | Ganancias IC6 | 0,863 / 1,257 | sin cambio | ídem |
 | Filtro post-BBD | 9 661 Hz | sin cambio | ídem (`calFilterCutoff` de la clase) |
@@ -516,6 +517,16 @@ razón anotada en `Tests/baseline/README.md`.
   sigue **[A CONFIRMAR]**, y no se toca.
 - **Nuestro `chorusLfoRate` ya no está «en duda»**: la duda venía de comparar nuestra copia (0,513)
   con el comentario viejo de KR-106 (0,393). Con la rama activa, coinciden.
+- **El 3,20 / 3,30 entre modo I y modo II no era una asimetría intencionada: era mezclar dos
+  versiones del mismo número.** En la rama activa hay **un solo** `kCenterDelayMs = 3.30f`, con la
+  nota `// was 3.20f` (`KR106Chorus.h:412`), y se usa igual para las dos líneas BBD en los tres
+  modos (`:670-671`, `:709-710`); lo único que cambia al pasar de modo es la velocidad y la
+  profundidad (`:783-798`). Su doc, más viejo, también da **3,0 ms para I, II y I+II**
+  (`docs/CHORUS_SPEC.md:84-86`). El reparto 3,2 en I y 3,3 en II salió de que `chorusDelayI` se
+  quedó con la estimación vieja y `chorusDelayII` con la nueva. Igualarlos a 3,3 **no elimina
+  ninguna diferencia real**: los modos siguen distinguiéndose en velocidad (0,514 / 0,842 / 7,85 Hz)
+  y profundidad (2,13 / 1,71 / 0,236 ms). Se conservan los dos mandos de calibración por si algún
+  día se mide cada modo por separado; hoy son el mismo centro por evidencia, no por descuido.
 - **Un `calibration.json` existente conserva los números viejos.** `CalibrationSettings::load()`
   pisa los defaults con el fichero del usuario, así que los valores nuevos solo entran sin fichero o
   tras un reset de calibración. Se deja así a propósito (no se toca el estado guardado de nadie);

@@ -135,8 +135,12 @@ void CalibrationSettings::buildParameterList()
     // --- CHORUS ---
     regTriple("chorusMix", "Chorus Dry/Wet Mix", "CHORUS", "%", "BBD signal summed onto the dry arm (IC6). 1.0 = hardware sum, 0 = dry only; the dry arm keeps calGainDry, so this is not a wet-only crossfade.", 1.0f, 0.0f, 1.0f, 0.01f);
     regTriple("chorusHiss", "Analog Hiss Level", "CHORUS", "dB", "Baseline analog noise level of the BBD delay lines.", -68.0f, -96.0f, -30.0f, 0.5f);
+    // Centro unico para los dos BBD y para los tres modos (KR-106, kCenterDelayMs, medido por el
+    // click y promediado entre las dos lineas antiparalelas). Hay dos mandos solo para poder
+    // calibrar cada modo por separado si algun dia se mide en hardware; los modos NO se diferencian
+    // en retardo, sino en velocidad (0,514 / 0,842 / 7,85 Hz) y profundidad (2,13 / 1,71 / 0,236 ms).
     regTriple("chorusDelayI", "Chorus I Base Delay", "CHORUS", "ms", "Base delay for Chorus I mode (Factory 3.3ms, measured from hardware click timing).", 3.3f, 1.0f, 10.0f, 0.1f);
-    regTriple("chorusDelayII", "Chorus II Base Delay", "CHORUS", "ms", "Base delay for Chorus II mode (Factory 3.3ms).", 3.3f, 2.0f, 20.0f, 0.1f);
+    regTriple("chorusDelayII", "Chorus II Base Delay", "CHORUS", "ms", "Base delay for Chorus II mode: same center as mode I by measurement; modes differ in speed and depth, not in delay.", 3.3f, 2.0f, 20.0f, 0.1f);
     regTriple("chorusGainDry", "Chorus Dry Gain (IC6)", "CHORUS", "x", "Dry signal gain multiplier at IC6 summing stage (Factory 0.863).", 0.863f, 0.5f, 1.5f, 0.001f);
     regTriple("chorusGainWet", "Chorus Wet Gain (IC6)", "CHORUS", "x", "Wet/BBD signal gain multiplier at IC6 summing stage (Factory 1.257).", 1.257f, 0.5f, 2.0f, 0.001f);
     regTriple("chorusLfoRate", "Chorus I LFO Frequency", "CHORUS", "Hz", "Internal hardware LFO rate for chorus modulation (measured: 0.514Hz, lfrancis J106).", 0.514f, 0.1f, 2.0f, 0.01f);
