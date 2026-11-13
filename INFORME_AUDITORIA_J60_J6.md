@@ -450,16 +450,96 @@ documenta cómo los lee junox:
 - Reparto del PWM en el banco: **8 patches en L, 39 en M, 9 en E**.
 
 Es **dato, no código** (el repo es GPL-3.0, pero el contenido es la tabla de patches de Roland) y
-sirve como **fixture de test**: un banco del 60 con el que grabar huellas de render, que es justo la
-deuda que dejó abierta el Gate 0 («no hay banco de render con carga de presets»). No se importa
-aquí: convertir 27 campos de panel a los ~45 parámetros normalizados obliga a decidir semántica
-(polaridad, rango, chorus) y eso es un cambio de producto, no una nota de auditoría.
+**ya está importado como fixture de render**: `Tests/fixtures/Juno60.csv`, solo en el modelo 60. La
+decisión, el mapeo completo y lo que se hace con lo que no tiene equivalente están en §11.4.
 
 ### 11.3 Lo que no aporta
 
 `parameterReader.js` (suavizado de parámetros), `biquad.js`, `ladderFilter.js` y el resto del motor
 JS son el mismo código que el port de SuperCollider revisado en §10: sin números nuevos de coro ni de
 DCO. El filtro sigue siendo un ladder Moog, no el IR3109 del 60 (§10.5).
+
+### 11.4 Decisión (13-nov-2026): fixture de render, no banco de presets
+
+**Decidido**: los 56 patches se importan como **fixture de render** (`Tests/fixtures/Juno60.csv`,
+commit `b41ad79`), solo en el modelo 60, y **no** como presets del producto.
+
+Dos precisiones antes de la tabla, porque el encargo hablaba de «campos SysEx» y de «45 parámetros»:
+
+1. **El banco no es SysEx.** Es un CSV de 27 columnas de panel (26 parámetros + el nombre), exportado
+   por junox. El único camino SysEx del plugin es el del **106** (`Importers/JunoSysexImporter.h:12`,
+   volcado de 23 bytes en `JunoSysEx.h:51`); para el 60 no hay ni importador ni tabla que mapear.
+2. **No son 45 parámetros.** Era una estimación de §11.2. El layout de APVTS expone **84**
+   (`PluginProcessor.cpp:571-690`), de los que **27 son de patch** para el 60 (los 26 del panel más
+   `hpfFreqFine`). El banco describe **26**. Los otros **57** no existen en un patch del 60.
+
+#### Por qué no como presets
+
+Cargar el banco como presets dejaría **57 de los 84 parámetros** en el valor que tuviera la sesión
+(modelo, arpegio, eco, MIDI, performance). Eso es exactamente la importación silenciosa que el
+roadmap prohíbe sin migración, y además obligaría a decidir semántica en tres sitios: el sub es dos
+campos y un parámetro, el coro es un campo y dos parámetros, y `VCA Value` es bipolar. El fixture
+solo necesita `SynthParams`, no toca el árbol guardado y no puede romper un proyecto.
+
+#### Mapeo: 27 columnas → 26 parámetros
+
+| CSV | APVTS | `SynthParams` | Conversión |
+|---|---|---|---|
+| `Name` | — | — | etiqueta de la fila; no hay parámetro de nombre |
+| `Range` N/D/U | `dcoRange` | `dcoRange` | N→1 (8′), D→0 (16′), U→2 (4′) |
+| `LFO Rate` | `lfoRate` | `lfoRate` | ÷10 |
+| `LFO Delay` | `lfoDelay` | `lfoDelay` | ÷10 |
+| `LFO Trigger` A/M | `lfoTrig` | — (argumento del motor) | M→manual; ver nota 1 |
+| `DCO Lfo` | `lfoToDCO` | `lfoToDCO` | ÷10 |
+| `DCO PWM` | `pwm` | `pwmAmount` | ÷10 |
+| `DCO Lfo Mod` L/M/E | `pwmMode` | `pwmMode` | 0/1/2 |
+| `DCO Pulse` | `pulseOn` | `pulseOn` | ≠0 |
+| `DCO Saw` | `sawOn` | `sawOn` | ≠0 |
+| `DCO Sub Enabled` + `DCO Sub` | `subOsc` | `subOscLevel` | `habilitado ? Sub÷10 : 0` (dos campos → uno) |
+| `DCO Noise` | `noise` | `noiseLevel` | ÷10 |
+| `HPF` 0–3 | `hpfFreq` | `hpfFreq` | redondeo y acotado 0–3 |
+| `VCF Freq` | `vcfFreq` | `vcfFreq` | ÷10 |
+| `VCF Res` | `resonance` | `resonance` | ÷10 |
+| `VCF Dir` N/I | `vcfPolarity` | `vcfPolarity` | N→0, I→1 |
+| `VCF Env` | `envAmount` | `envAmount` | ÷10 |
+| `VCF LFO` | `lfoToVCF` | `lfoToVCF` | ÷10 |
+| `VCF Key` | `kybdTracking` | `kybdTracking` | ÷10 |
+| `VCA Dir` E/G | `vcaMode` | `vcaMode` | E→0, G→1 |
+| `VCA Value` −3…+5 | `vcaLevel` | `vcaLevel` | `0,5 + v÷10`, acotado 0–1 (queda 0,2–1,0) |
+| `ENV Attack`…`Release` | `attack`…`release` | idem | ÷10, el motor recibe el deslizador |
+| `Chorus` 0/1/2 | `chorus1`, `chorus2` | `chorusMode` | 0→(0,0), 1→(1,0), 2→(0,1) (un campo → dos) |
+
+Nota 1: `lfoTrig` no es campo de `SynthParams`; en el producto es el parámetro `lfoTrig`
+(`PluginProcessor.cpp:534-541`) y en el fixture se pasa como argumento a `JunoEngine::process`,
+que es como lo consume el motor. Es la misma señal.
+
+Cuenta: **26 campos útiles** (27 menos `Name`) → **26 parámetros**, porque el sub funde dos y el coro
+parte uno.
+
+#### Lo que no tiene equivalente
+
+1. **`hpfFreqFine`, el único parámetro de patch sin campo en el banco**: es la fracción continua del
+   potenciómetro del **Juno-6**; el 60 lleva conmutador de 4 posiciones, así que en este fixture se
+   queda en **0** y manda `hpfFreq`. Un banco del 6 sí tendría que traerlo.
+2. **Los 57 parámetros que un patch del 60 no puede expresar**, fijados en la base del `RenderRig`
+   para que la huella hable del sintetizador y no de la sesión:
+   - **Routing de modelo (9)**: `modelDCO`, `modelHPF`, `modelVCF`, `modelADSR`, `modelChorus`,
+     `modelArp`, `modelPoly`, `modelPorta`, `modelUnison` → los pone `setModel(1)`.
+   - **Arpegiador y HOLD (7)**: `arpEnabled`, `arpMode`, `arpRange`, `arpRate`, `arpSync`,
+     `arpDivision`, `arpHold` → apagado.
+   - **Tape echo / delay, solo Super Six (15)**: `delayEnabled`…`delayEchoIsolator` → apagado.
+   - **MIDI, UI y globales (6)**: `midiOut`, `midiChannel`, `midiFunction`, `memoryProtect`,
+     `lcdBrightness`, `lowCpuMode` → irrelevantes en un render offline.
+   - **Performance y modernización (20)**: `bender`, `benderToDCO/VCF/LFO`, `benderRange`,
+     `portamentoOn`, `portamentoTime`, `portamentoLegato`, `tune`, `velocitySens`,
+     `aftertouchToVCF`, `unisonWidth`, `unisonDetune`, `polyMode`, `numVoices`,
+     `sustainInverted`, `thermalDrift`, `masterVolume`, `chorusMix`, `chorusHiss` → base del rig
+     (sin bender, sin velocidad, sin aftertouch, 6 voces, −12 dB).
+3. **Campos sin parámetro propio**: solo `Name`; se usa como clave legible de la fila de línea base
+   (el número de patch es la clave numérica).
+
+Si algún día se importan como presets, hará falta una decisión para cada grupo del punto 2 (dejarlos
+al default, heredarlos de la sesión o añadir campos), y eso es una fase aparte, no este fixture.
 
 ---
 

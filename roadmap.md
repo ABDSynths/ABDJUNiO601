@@ -688,5 +688,6 @@ Fuera del sprint, con las referencias que llegaron después:
 - **Banco de fábrica del 60 (56 patches)**: montado como fixture de render (`Tests/fixtures/Juno60.csv`,
   GPL-3 de junox-master) y añadido al Gate 0 con línea base propia (`Tests/baseline/j60_patches_baseline.csv`).
   El mapeo de los 27 campos está decidido campo a campo en `Tests/baseline/README.md`; no se importa en el
-  producto. Sólo modelo 60: los patches son suyos. La guarda es doble: cada patch contra su huella y que
+  producto. Sólo modelo 60: los patches son suyos. **Decisión cerrada** (informe §11.4): fixture de render
+  y no banco de presets, porque el CSV cubre 26 de los 84 parámetros del layout. La guarda es doble: cada patch contra su huella y que
   los 56 suenen distintos (hoy 56/56 por `zcr` y centroide).

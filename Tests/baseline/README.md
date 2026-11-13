@@ -117,6 +117,10 @@ se confunden, se mueven varias filas a la vez.
 Se regenera igual que la otra: ejecutar desde la raíz y copiar las líneas `J60PATCH,` **sin el
 prefijo** (con la cabecera `number,name,rms,peak,zcr,centroid`).
 
+La decisión de que esto sea un **fixture de render y no un banco de presets**, el mapeo completo
+(27 columnas → 26 de los 84 parámetros del layout) y el destino de los 57 parámetros que un patch
+del 60 no puede expresar están en `INFORME_AUDITORIA_J60_J6.md` **§11.4**.
+
 ## En qué builds se ejecuta
 
 El banco compara los tres modelos en cualquier directorio de build. No es un descuido:
