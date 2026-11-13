@@ -249,8 +249,9 @@ Referencias locales en `D:/desarrollos/ABDSynths/_RESOURCES/juno/`:
   | Plugin (`CalibrationSettings.cpp:143-145`) | 0,513 Hz | 0,78 Hz | 7,7 Hz |
   | KR-106 (`KR106Chorus.h:59-63`) | **0,393 Hz** (medido: 2,543/2,552 s) | 0,797 Hz | 8,00 Hz |
   | FM-106 (`README.md`) | 0,51 Hz | 0,86 Hz | 9,75 Hz |
+  | junox/junologue (`Chorus.hpp:161-171`) | 0,513 Hz | **0,863 Hz** | **9,75 Hz** |
 
-  El plugin coincide con FM-106 en el I y con nadie en I+II. Ojo: el análisis previo del propio repo (`ANALISIS_KR106.md:381,706`) da 0,514 Hz igual que el plugin; la 0,393 Hz es una revisión posterior de KR-106 y es la única con medida documentada (autocorrelación de la envolvente de un seno de 137 Hz y otro de 1 kHz en una unidad real). No tocar `chorusLfoRate` sin medir: hay que decidir qué lectura es la buena.
+  El plugin coincide con FM-106 y con junox en el I, y **en I+II no coincide con nadie**: 7,7 Hz frente a 8,00 (KR-106), 9,75 (FM-106) y 9,75 (junox). Ojo: el análisis previo del propio repo (`ANALISIS_KR106.md:381,706`) da 0,514 Hz igual que el plugin; la 0,393 Hz es una revisión posterior de KR-106 y es la única con medida documentada (autocorrelación de la envolvente de un seno de 137 Hz y otro de 1 kHz en una unidad real). No tocar `chorusLfoRate` sin medir: hay que decidir qué lectura es la buena, pero con la cuarta fuente el I+II del plugin pasa a ser el único número sin respaldo (§10).
 - **ADSR del 60**: ni KR-106 ni FM-106 traen tabla propia del Juno-60; KR-106 usa la del 6 para ambos modelos. La sospecha de §2.3 (que el 60 merezca tabla propia) sigue sin resolver por falta de medidas.
 
 ---
@@ -337,3 +338,77 @@ Orden recomendado: **N2 → J1 → F1+J4 → F2+J2 → F3+N1 → F4 → J3 (sin 
 | J3 HPF continuo del 6 | **Cerrado sin cambiar el tipo de `hpfFreq`**: parámetro nuevo `hpfFreqFine` y reparto escalón + fracción sobre la curva PCHIP. | **Resuelto y con test**. |
 | F11 arp en builds sin arp | **Cerrado**: la puerta mira el modelo de destino, no solo el parámetro. | **Resuelto**. |
 | F4 presets del 60/6 | **Cerrado**: el mapeo valor→0..1 es independiente del modelo; no había nada que migrar. | **Resuelto**. |
+
+---
+
+## 10. Comparación con junox / junologue (fuente externa, 2026-11-13)
+
+Referencia local: `_RESOURCES/juno/juno 60/juno-60-main/` — el UGen de SuperCollider que reimplementa
+**junox** (Daniele Zannotti, continuado por Andy Harman), el mismo motor de
+<https://dzannotti.github.io/junox/>. Su coro viene de **junologue-chorus** (Peter Allwin, sobre la
+investigación de Harman y Cimalando). Licencias GPL-3.0 y MIT: aquí se usa **solo como lectura**, no
+se copia código ni se añade dependencia.
+
+### 10.1 Coro: los retardos coinciden, las velocidades no
+
+| Parámetro | Plugin | junox | Diferencia |
+|---|---|---|---|
+| I | 0,513 Hz | 0,513 Hz | igual |
+| II | 0,78 Hz | **0,863 Hz** | −9,6 % |
+| I+II | 7,7 Hz | **9,75 Hz** | **−21 %** |
+| Retardo I (centro / media excursión) | 3,2 / 2,13 ms | 3,345 / 1,805 ms | +0,15 / +0,33 ms |
+| Retardo II | 3,3 / 1,71 ms | 3,455 / 1,945 ms | +0,16 / +0,24 ms |
+| Retardo I+II | 3,2 / 0,236 ms | 3,39 / 0,17 ms | +0,19 / −0,07 ms |
+| Filtro previo | no hay | 7 237 Hz LP | — |
+| Filtro posterior | 8 kHz (`chorusFilterCutoff`) | 10 644 Hz LP | −2,6 kHz |
+| Mezcla | suma IC6: seco 0,863 / húmedo 1,257 | seco 0,44 / húmedo 0,56 (√) | concepto distinto |
+
+Fuentes en el plugin: `Source/Synth/ChorusBBD.cpp:88-98` (profundidades y `calBothRate`),
+`Source/Core/CalibrationSettings.cpp:139-150` (retardos, ganancias, corte). En junox:
+`sc-plugin/include/Chorus.hpp:161-171` (las tres marchas) y `:23-24` (los dos LP).
+
+Lectura: **los retardos y la excursión están en el mismo orden** — difieren décimas de milisegundo, y
+la I+II es casi idéntica (0,236 contra 0,17 ms de media excursión) —, pero **las dos velocidades que
+el plugin no copia de FM-106 se quedan cortas**, y el I+II ya no lo sostiene nadie. No se retoca nada
+aquí: §7.2 sigue abierto hasta que haya medida propia, pero el peso de la evidencia cambia (cuatro
+fuentes, y el único número sin respaldo es el 7,7 Hz del plugin).
+
+### 10.2 PWM: junox cierra el pulso, nosotros lo abrimos
+
+`Juno60DCO.hpp:44-45`: `pulseWidth = 0,5 − 0,45·pwm` con el rail positivo saturando a
+`1 − 0,95·pwm`, o sea **de cuadrada a 5 %**, de un solo lado. Nuestro motor hace exactamente el
+espejo: `pwmCenterDuty 0,5` + `0,45·pwm` acotado a `[0,05, 0,95]` (`JunoDCO.h:149-151`,
+`JunoDCO.cpp:253,269`), es decir **de 50 % a 95 %** para los tres modelos (N2). Para el 106 el dato
+de servicio dice 50–95 %; para el **60** esto es la primera implementación independiente que dice lo
+contrario y encaja con la sospecha de §7 del informe del 106 (el comparador del 6 invertido). Sigue
+siendo **[A CONFIRMAR]** para el 60, con una pista concreta: si se confirma, el 60 necesita
+`pwmOffset`/rango propios, no el del 106.
+
+### 10.3 LFO del 60: junox usa rampa lineal, nosotros RC
+
+`LFOWithEnvelope.hpp:56-75`: espera `delayDuration` a nivel 0 y sube en **rampa lineal** durante
+`attackDuration`, con onda seno. Nuestro 6/60 usa el **RC del perfil** (`JunoLfoProfile.h:9-10`,
+ADR-007), que es lo que hace el circuito. **No se cambia**: el ADR ya cubre la decisión y lo que
+aporta junox es la confirmación de que no hay una fuente publicada del perfil exacto (su rampa lineal
+es una aproximación, no una medida).
+
+### 10.4 Envolvente del 60: tercera referencia numérica
+
+`Juno60Envelope.hpp:36-42` trae sus propias curvas de cinco puntos: ataque **1 ms – 3,25 s**, decay y
+release **2 ms – 19,78 s**. Nosotros usamos las curvas del 6 también para el 60
+(`JunoADSR.cpp:106,120,134`, «kJ6 or kJ60», con τ de ataque máximo 1,674 s en `:71`). No es la misma
+magnitud (τ frente a duración), pero en el extremo largo junox está al doble: un indicio más de que
+el 60 no debería compartir la tabla del 6 (§2.3, sigue **[A CONFIRMAR]**).
+
+### 10.5 Filtro: aquí no se toma nada
+
+`LadderFilter.hpp` es un ladder Moog de 4 polos. El 60 lleva IR3109 (OTA en cascada, como el 106), así
+que nuestro filtro derivado del 106 es más fiel en topología que el de junox. **No se copia nada.**
+
+### 10.6 Qué se hace con esto
+
+- **Nada de código**: los cuatro puntos que toca (§7.2, N2 del 60, §2.3, ADR-007) siguen esperando
+  medida propia; una emulación no es hardware.
+- Se registra porque cambia el peso de la evidencia en §7.2 y porque deja una pista concreta para el
+  PWM del 60 (dirección invertida respecto al 106).
+- La referencia vive en `_RESOURCES/`, fuera del repo: **ningún build depende de ella**.
