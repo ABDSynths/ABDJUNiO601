@@ -366,7 +366,7 @@ private:
 
     //-- Parameters ---------------------------------------------------------
     Mode mode{Mode::Off};
-    float lfoRate{0.513f};
+    float lfoRate{0.514f};
     float m_depth{0.65f};
     float wetMix{0.50f};
     float hissLvlDb{-52.0f};
@@ -380,7 +380,7 @@ private:
     float calModDepth{1.5f};
     float calSatBoost{1.2f};
     float calFilterCutoff{9661.0f};
-    float calBothRate{7.7f};
+    float calBothRate{7.85f};
 
     // ── Delay lines ────────────────────────────────────────────────────────
     BBDLine lineL, lineR;

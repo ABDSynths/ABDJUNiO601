@@ -108,7 +108,9 @@ struct SynthParams
     float vcaVelSensScale = 1.0f;
 
     // [Build 29] Chorus Calibration
-    float chorusDelayI       = 3.2f;
+    // Los cuatro valores de coro siguen a CalibrationSettings (rama activa de KR-106);
+    // hay test que impide que diverjan: "Juno chorus defaults".
+    float chorusDelayI       = 3.3f;
     float chorusDelayII      = 3.3f;
     float chorusGainDry      = 0.863f;
     float chorusGainWet      = 1.257f;
@@ -137,11 +139,11 @@ struct SynthParams
     float chorusHissColor  = 0.4f;
     float dcoDriftRate     = 0.008f;
     float dcoLfoPitchDepth = 0.4f;
-    float chorusHiss       = 1.0f; // [Moved here for full sync/persistence]
-    float chorusMix        = 1.0f; // [Moved here for full sync/persistence]
-    float chorusHissLvl    = 1.0f; // [New] Calibration level
-    float chorusBothRate   = 7.7f; // [Audit Fix] Accelerated BBD LFO speed
-    float vcfResoCompBoost = 1.5f; // [New] Additional multiplier for resonance compensation
+    float chorusHiss       = 1.0f;  // [Moved here for full sync/persistence]
+    float chorusMix        = 1.0f;  // [Moved here for full sync/persistence]
+    float chorusHissLvl    = 1.0f;  // [New] Calibration level
+    float chorusBothRate   = 7.85f; // I+II: medido en J6 (KR-106, rama activa)
+    float vcfResoCompBoost = 1.5f;  // [New] Additional multiplier for resonance compensation
 
     // [Thermal Expansion]
     float thermalInertia       = 1024.0f;
@@ -154,7 +156,7 @@ struct SynthParams
     int oversampling           = 1;      // [New] 1x, 2x, 4x
     float vcaKillThreshold     = 0.004f; // [New] Silence threshold
     float vcaDcOffset          = 0.0f;   // [New] Per-voice imbalance
-    float chorusLfoRate        = 0.513f; // [New] BBD LFO speed
+    float chorusLfoRate        = 0.514f; // I: medido en J106 (KR-106, rama activa)
     float pwmCenterDuty        = 0.5f;   // [New] PWM calibration
     float pwmMaxDuty           = 0.95f;
     float pwmMinDuty           = 0.05f;
@@ -164,7 +166,7 @@ struct SynthParams
     float staggeredUpdateMaxMs = 2.0f;   // [New] Maximum micro-delay across all voices (staggered CV update)
     float vcaOffset            = 0.0f;   // [New] Per-voice hardware bias
     float vcaBleed             = -85.0f; // [New] Constant leakage from DCO/Noise
-    float chorusLfoRateII      = 0.78f;  // [New] BBD LFO speed (Mode II)
+    float chorusLfoRateII      = 0.842f; // II: medido en J6 (KR-106, rama activa)
     float subGainScale         = 1.25f;  // [New] Master sub-oscillator multiplier
     float noiseGainScale       = 0.45f;  // [New] Master noise generator multiplier
     float thermalIntensity     = 1.5f;   // [New] Global scale for thermal drift

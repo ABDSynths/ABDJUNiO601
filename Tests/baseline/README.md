@@ -58,6 +58,18 @@ qué. Si una fase mueve filas que no le tocan, es una regresión.
 Para comparar con el estado anterior a la Fase A: `0,init` era 0,02092340 /
 `zcr` 523 (idéntico a ahora), y `2,init` era `zcr` 10.764 en vez de 3.278.
 
+## Lo que documenta esta versión (tras el cierre del coro, 13-nov-2026)
+
+- **Coro recalibrado y ahora sí cubierto**: los escenarios `chorusI` de los tres modelos estaban
+  **muertos** — el rig trabaja con los defaults de `SynthParams`, que se habían quedado en los
+  valores viejos (0,513 / 0,78 / 7,7 Hz y 3,2 ms), así que cambiar la calibración no movía ni una
+  fila. Al alinear los dos (0,514 / 0,842 / 7,85 Hz y 3,3 ms, rama activa de KR-106), `chorusI`
+  cambia de verdad y las 18 filas se re-grabaron con esa razón.
+- **Test de paridad**: `JunoChorusDefaultsTests` ("Juno chorus defaults") falla si los defaults de
+  `SynthParams` y los de `CalibrationSettings` vuelven a separarse en esos cinco campos.
+- **Lección**: una huella que no se mueve cuando el parámetro cambia no es estabilidad, es falta de
+  cobertura. El banco necesita que el rig use los mismos números que producción.
+
 ## En qué builds se ejecuta
 
 El banco compara los tres modelos en cualquier directorio de build. No es un descuido:
@@ -65,5 +77,6 @@ El banco compara los tres modelos en cualquier directorio de build. No es un des
 tests compila siempre las macros híbridas, así que puede renderizar J6, J60 y J106 aunque el
 directorio sea `build_j106`, `build_j60` o `build_j6`.
 
-Comprobado el 2026-11-13: los tres builds compilan el plugin y comparten el mismo resultado,
-**18 filas comparadas, 0 fallos, `RUN_EXIT=0`**.
+Comprobado el 2026-11-13, y repetido tras el cierre del coro (con las 18 huellas re-grabadas): los
+tres builds compilan el plugin y comparten el mismo resultado, **18 filas comparadas, 0 fallos,
+`RUN_EXIT=0` en `build_j106`, `build_j60` y `build_j6`**.

@@ -14,6 +14,11 @@ public:
     ~CalibrationSettings();
 
     float getValue(const std::string& id) const;
+
+    /** Valor de fábrica declarado en `buildParameterList()`, sin pasar por `load()`.
+        Sirve para comprobar que los defaults de `SynthParams` no se separan de la
+        tabla de calibración, cosa que ya tapó el escenario `chorusI` una vez. */
+    float getDefaultValue(const std::string& id) const;
     float getValueForModel(const std::string& id, int model) const;
     void setValue(const std::string& id, float value, bool notify = true);
 
