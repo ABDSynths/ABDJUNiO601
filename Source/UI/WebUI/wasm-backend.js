@@ -397,8 +397,11 @@
                             val = Math.random() > 0.5 ? 1.0 : 0.0;
                         } else if (pId === 'dcoRange') {
                             val = Math.random() > 0.66 ? 1.0 : (Math.random() > 0.5 ? 0.5 : 0.0);
-                        } else if (pId === 'vcaMode' || pId === 'pwmMode') {
+                        } else if (pId === 'vcaMode') {
                             val = Math.random() > 0.5 ? 1.0 : 0.0;
+                        } else if (pId === 'pwmMode') {
+                            // Three stops: 0 = LFO, 0,5 = MAN, 1 = ENV.
+                            val = Math.floor(Math.random() * 3) / 2;
                         }
                         setParameter(pId, val);
                     });

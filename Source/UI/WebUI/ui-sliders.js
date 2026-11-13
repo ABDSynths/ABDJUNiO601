@@ -276,13 +276,13 @@ function setupButtons() {
         const paramID = sw.getAttribute('data-param');
         sw.addEventListener('pointerdown', (e) => {
             e.preventDefault();
-            // PWM MODE is the one switch with a third stop: on the 106 (and the hybrid) it
-            // cycles LFO -> MAN -> ENV. The parameter is an int 0..2, so its stops are the
-            // normalized values 0 / 0.5 / 1; the 6/60 only has LFO and MAN (0 / 1).
-            const threeWay = paramID === 'pwmMode' && sw.classList.contains('three-way');
+            // PWM MODE is the one switch with three stops on all four models: it cycles
+            // LFO -> MAN -> ENV. The parameter is an int 0..2, so its stops are the
+            // normalized values 0 / 0.5 / 1.
+            const isPwmMode = paramID === 'pwmMode';
             const current = parseFloat(sw.getAttribute('data-state') || "0");
             let next;
-            if (threeWay) {
+            if (isPwmMode) {
                 const stop = Math.min(Math.max(parseInt(current, 10) || 0, 0), 2);
                 next = ((stop + 1) % 3) / 2;
             } else {
@@ -430,7 +430,7 @@ function syncUI(id, val) {
         }
         const peg = pod.querySelector('.sw-peg');
         if (peg) {
-            if (id === 'pwmMode' && pod.classList.contains('three-way')) {
+            if (id === 'pwmMode') {
                 // Three stops inside the same 54 px path: LFO at the top, MAN in the middle,
                 // ENV at the bottom. data-state keeps the stop index (0..2).
                 const stop = Math.round(Math.min(Math.max(val, 0), 1) * 2);

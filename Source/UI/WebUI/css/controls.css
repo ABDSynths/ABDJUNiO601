@@ -113,15 +113,10 @@
     margin-top: 2px;
 }
 
-/* PWM MODE third position (ENV): only the JUNO-106, and the hybrid, has three stops.
-   updateModelVisibility() toggles .three-way on the switch; on the 6/60 the label stays
-   out of the layout and the switch keeps its two positions (LFO / MAN). */
+/* PWM MODE third position (ENV): the switch has three stops on all four models, so the
+   label is always in the layout. */
 .sw-lbl.env {
     margin-top: 2px;
-}
-
-.sw-unit:not(.three-way) .sw-lbl.env {
-    display: none;
 }
 
 .sw-path {
