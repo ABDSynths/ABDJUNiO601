@@ -65,10 +65,11 @@ Para comparar con el estado anterior a la Fase A: `0,init` era 0,02092340 /
   valores viejos (0,513 / 0,78 / 7,7 Hz y 3,2 ms), así que cambiar la calibración no movía ni una
   fila. Al alinear los dos (0,514 / 0,842 / 7,85 Hz y 3,3 ms, rama activa de KR-106), `chorusI`
   cambia de verdad y las 18 filas se re-grabaron con esa razón.
-- **Test de paridad**: `JunoChorusDefaultsTests` ("Juno chorus defaults") falla si los defaults de
-  `SynthParams` y los de `CalibrationSettings` vuelven a separarse en esos cinco campos.
+- **Una sola copia de los números**: centro, dos velocidades y I+II viven en `JunoConstants.h`, y
+  `SynthParams`, `CalibrationSettings` y `ChorusBBD` los leen de ahí, así que el rig no puede
+  separarse de producción.
 - **Lección**: una huella que no se mueve cuando el parámetro cambia no es estabilidad, es falta de
-  cobertura. El banco necesita que el rig use los mismos números que producción.
+  cobertura.
 - **El coro ya no puede volver a anularse en silencio**: además del test de paridad, el banco exige
   que `chorusI` se distinga de `init` en los tres modelos (cruces por cero **o** centroide, más de
   un 1 %; hoy da 2,2–7 %). Si el coro deja de actuar, falla esa aserción con el porcentaje medido,

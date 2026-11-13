@@ -1,4 +1,5 @@
 #pragma once
+#include "../Core/JunoConstants.h"
 #include "BBDFilter.h"
 #include <JuceHeader.h>
 #include <array>
@@ -366,21 +367,21 @@ private:
 
     //-- Parameters ---------------------------------------------------------
     Mode mode{Mode::Off};
-    float lfoRate{0.514f};
+    float lfoRate{JunoConstants::kChorusRateIHz};
     float m_depth{0.65f};
     float wetMix{0.50f};
     float hissLvlDb{-52.0f};
     double sr{44100.0};
 
     // [Build 29] Calibration Values
-    float calDelayI{3.3f};
-    float calDelayII{3.3f};
+    float calDelayI{JunoConstants::kChorusDelayIMs};
+    float calDelayII{JunoConstants::kChorusDelayIIMs};
     float calGainDry{0.863f};
     float calGainWet{1.257f};
     float calModDepth{1.5f};
     float calSatBoost{1.2f};
     float calFilterCutoff{9661.0f};
-    float calBothRate{7.85f};
+    float calBothRate{JunoConstants::kChorusBothRateHz};
 
     // ── Delay lines ────────────────────────────────────────────────────────
     BBDLine lineL, lineR;

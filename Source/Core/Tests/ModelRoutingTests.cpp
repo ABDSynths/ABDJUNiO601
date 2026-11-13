@@ -2007,39 +2007,3 @@ public:
 };
 
 static JunoArpHoldTests junoArpHoldTests;
-
-// ============================================================================
-// Defaults del coro: SynthParams y CalibrationSettings no pueden divergir
-// ============================================================================
-class JunoChorusDefaultsTests : public juce::UnitTest
-{
-public:
-    JunoChorusDefaultsTests()
-        : juce::UnitTest("Juno chorus defaults", "JunoModel") {}
-
-    void runTest() override
-    {
-        beginTest("los defaults de SynthParams siguen a la calibracion");
-
-        // El rig de render no carga el fichero de calibracion: trabaja con los
-        // defaults de SynthParams. Cuando los dos conjuntos se separaron, el
-        // escenario chorusI de la linea base dejo de cubrir el coro sin avisar.
-        CalibrationSettings cal;
-        SynthParams p;
-
-        // getDefaultValue() ignora el calibration.json del usuario; getValue() no, y
-        // con un fichero viejo el test fallaria por el fichero y no por el codigo.
-        expectWithinAbsoluteError(p.chorusLfoRate, cal.getDefaultValue("chorusLfoRate"), 1.0e-6f,
-                                  "chorus I");
-        expectWithinAbsoluteError(p.chorusLfoRateII, cal.getDefaultValue("chorusLfoRateII"), 1.0e-6f,
-                                  "chorus II");
-        expectWithinAbsoluteError(p.chorusBothRate, cal.getDefaultValue("chorusBothRate"), 1.0e-6f,
-                                  "chorus I+II");
-        expectWithinAbsoluteError(p.chorusDelayI, cal.getDefaultValue("chorusDelayI"), 1.0e-6f,
-                                  "retardo base I");
-        expectWithinAbsoluteError(p.chorusDelayII, cal.getDefaultValue("chorusDelayII"), 1.0e-6f,
-                                  "retardo base II");
-    }
-};
-
-static JunoChorusDefaultsTests junoChorusDefaultsTests;

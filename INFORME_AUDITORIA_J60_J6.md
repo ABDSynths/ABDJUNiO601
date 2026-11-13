@@ -533,8 +533,9 @@ razón anotada en `Tests/baseline/README.md`.
   queda anotado para que no parezca que el cambio no llegó.
 - **El escenario `chorusI` de la línea base estaba muerto**: el rig usa los defaults de
   `SynthParams`, que se habían quedado atrás, así que la huella no se movía al cambiar la
-  calibración. Ahora hay test de paridad ("Juno chorus defaults") y las 18 huellas se re-grabaron
-  con el coro nuevo: `chorusI` se mueve un 2–7 % en `zcr` y `centroid` en los tres modelos.
+  calibración. Los cinco números viven ahora en `JunoConstants.h` (una sola copia para
+  `SynthParams`, `CalibrationSettings` y `ChorusBBD`) y el banco exige que `chorusI` se distinga de
+  `init`; las 18 huellas se re-grabaron y `chorusI` se mueve un 2–7 % en `zcr` y `centroid`.
 
 ---
 
