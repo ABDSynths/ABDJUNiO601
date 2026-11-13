@@ -274,6 +274,13 @@ public:
         // cualquier build. El banco no necesita filtrar por modelo.
         for (int model = 0; model <= 2; ++model)
         {
+            // El coro tiene que distinguirse del init en los tres modelos. Que los
+            // defaults no diverjan ("Juno chorus defaults") no impide que una
+            // regresion deje el coro anulado: entonces la huella no se moveria y
+            // la linea base tampoco, que es justo lo que paso con chorusI.
+            Fingerprint fpInit, fpChorus;
+            bool haveInit = false, haveChorus = false;
+
             for (int s = 0; s < kNumScenarios; ++s)
             {
                 RenderRig rig;
@@ -287,6 +294,18 @@ public:
                 rig.render(audio, numSamples);
 
                 const Fingerprint f = measure(audio);
+
+                const juce::String scenarioName = kScenarios[s].name;
+                if (scenarioName == "init")
+                {
+                    fpInit   = f;
+                    haveInit = true;
+                }
+                else if (scenarioName == "chorusI")
+                {
+                    fpChorus   = f;
+                    haveChorus = true;
+                }
 
                 const juce::String key = juce::String(model) + "," + kScenarios[s].name;
                 logMessage("BASELINE," + key + "," + juce::String(f.rms, 8) + "," + juce::String(f.rmsThird[0], 8) + "," + juce::String(f.rmsThird[1], 8) + "," + juce::String(f.rmsThird[2], 8) + "," + juce::String(f.peak, 8) + "," + juce::String(f.impulse, 8) + "," + juce::String(f.zcr, 3) + "," + juce::String(f.centroid, 3));
@@ -325,6 +344,26 @@ public:
                                           juce::jmax(1.0, expCen * 0.02),
                                           key + ": centroide estable al 2 %");
                 ++checked;
+            }
+
+            expect(haveInit && haveChorus,
+                   juce::String(model) + ": el banco trae init y chorusI");
+
+            if (haveInit && haveChorus)
+            {
+                const double relZcr = (fpInit.zcr > 0.0)
+                                          ? std::abs(fpChorus.zcr - fpInit.zcr) / fpInit.zcr
+                                          : 0.0;
+                const double relCen = (fpInit.centroid > 0.0)
+                                          ? std::abs(fpChorus.centroid - fpInit.centroid) / fpInit.centroid
+                                          : 0.0;
+
+                // Umbral 1 %: con el coro vivo el banco da 2,2-7 % en cruces o
+                // centroide; con el coro anulado da 0,0 % en los dos. No se pide
+                // que el coro sea el correcto (de eso va la linea base), solo que
+                // haga algo.
+                expect(juce::jmax(relZcr, relCen) > 0.01,
+                       juce::String(model) + ",chorusI: el coro cambia el timbre respecto a init (zcr " + juce::String((relZcr * 100.0), 2) + " %, centroide " + juce::String((relCen * 100.0), 2) + " %)");
             }
         }
 

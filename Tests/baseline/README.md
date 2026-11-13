@@ -69,6 +69,10 @@ Para comparar con el estado anterior a la Fase A: `0,init` era 0,02092340 /
   `SynthParams` y los de `CalibrationSettings` vuelven a separarse en esos cinco campos.
 - **Lección**: una huella que no se mueve cuando el parámetro cambia no es estabilidad, es falta de
   cobertura. El banco necesita que el rig use los mismos números que producción.
+- **El coro ya no puede volver a anularse en silencio**: además del test de paridad, el banco exige
+  que `chorusI` se distinga de `init` en los tres modelos (cruces por cero **o** centroide, más de
+  un 1 %; hoy da 2,2–7 %). Si el coro deja de actuar, falla esa aserción con el porcentaje medido,
+  aunque no haya línea base con la que comparar.
 
 ## En qué builds se ejecuta
 
