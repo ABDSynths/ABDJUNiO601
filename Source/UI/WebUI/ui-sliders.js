@@ -437,11 +437,8 @@ function syncUI(id, val) {
                 peg.style.bottom = ((2 - stop) * 19) + 'px';
                 pod.setAttribute('data-state', String(stop));
             } else {
-                // pwmMode on the 6/60 is MAN at exactly 0.5 (raw 1 of 0..1), so it must read
-                // as the down position; the other two-state switches only ever see 0 or 1.
-                const high = (id === 'pwmMode') ? (val >= 0.5) : (val > 0.5);
-                peg.style.bottom = high ? ((id === 'vcaMode') ? '38px' : '0px') : ((id === 'vcaMode') ? '0px' : '38px');
-                pod.setAttribute('data-state', high ? "1" : "0");
+                peg.style.bottom = (val > 0.5) ? ((id === 'vcaMode') ? '38px' : '0px') : ((id === 'vcaMode') ? '0px' : '38px');
+                pod.setAttribute('data-state', val > 0.5 ? "1" : "0");
             }
         }
         const btn = pod.tagName === 'BUTTON' ? pod : pod.querySelector('button');

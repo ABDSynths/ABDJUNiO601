@@ -279,22 +279,12 @@ function initApp() {
         if (dcoLfoPwm) dcoLfoPwm.classList.toggle('hidden', isJ6);
         if (dcoMix) dcoMix.classList.toggle('hidden', isJ6);
 
-        // PWM MODE: the 106 switch has three positions (LFO / MAN / ENV); the hybrid shows it too.
-        // The 6 and the 60 only have LFO and MAN, so the third stop disappears with the model.
+        // PWM MODE is a three-position switch (LFO / MANUAL / ENV) on all four machines, not just
+        // the 106: the JUNO-60 owner's manual lists "DCO PWM mode selector switch L - LFO M -
+        // MANUAL E = ENV" and the JUNO-6 specifications list "PWM mode switch (ENV/MANUAL/LFO)".
+        // Keeping a third stop hidden per model was our mistake, not the hardware's.
         const pwmModeSw = document.querySelector('.sw-unit[data-param="pwmMode"]');
-        if (pwmModeSw) {
-            const threeWay = isJ106 || isSuperSix;
-            pwmModeSw.classList.toggle('three-way', threeWay);
-            if (!threeWay) {
-                const stop = parseInt(pwmModeSw.getAttribute('data-state') || "0", 10) || 0;
-                if (stop >= 2) {
-                    // Arriving at a two-position model with ENV selected: park it on MAN rather
-                    // than leave a stop the panel cannot show, and keep the patch playable.
-                    syncUI('pwmMode', 0.5);
-                    callNative("setParameter", "pwmMode", 0.5);
-                }
-            }
-        }
+        if (pwmModeSw) pwmModeSw.classList.add('three-way');
         
         // CHORUS section: Only J106 has hardware chorus
         // Show in SuperSix and J106; hide in J60 and J6

@@ -412,3 +412,46 @@ que nuestro filtro derivado del 106 es más fiel en topología que el de junox. 
 - Se registra porque cambia el peso de la evidencia en §7.2 y porque deja una pista concreta para el
   PWM del 60 (dirección invertida respecto al 106).
 - La referencia vive en `_RESOURCES/`, fuera del repo: **ningún build depende de ella**.
+
+---
+
+## 11. Los manuales de Roland y el banco de fábrica del 60 (2026-11-13)
+
+### 11.1 Los manuales desmienten un supuesto del sprint 18
+
+| Dato | Manual de Roland | Nuestro modelo | Veredicto |
+|---|---|---|---|
+| PWM MODE | **ENV / MANUAL / LFO** en el 60 **y en el 6**: `JUNO-60_OM` («DCO PWM mode selector switch L - LFO M - MANUAL E = ENV»), ficha del 60 («PWM Mode Switch (ENV / MANUAL / LFO)»), `JUNO-6_OM` («When it is set to LFO or ENV…») y ficha del 6 («PWM mode switch (ENV/MANUAL/LFO)») | hasta hoy, tres posiciones solo en el 106 y el híbrido | **corregido**: `.three-way` en los cuatro builds |
+| ENV del 60 | ataque **1 ms–3 s**; decay y release **2 ms–12 s** | `AttackTauJ6` (τ máx. 1,674 s) y `DecRelTauJ6` (τ máx. 9,49 s), las del 6 (`JunoADSR.cpp:71,83`) | mismo orden de magnitud; junox (19,8 s) se pasa |
+| LFO del 60 | **0,3–20 Hz**, delay **0–2 s** | perfil del circuito 0,14–21,1 Hz (`JunoLfoProfile.h:9-10`); `lfoDelayMax` 3,0 s | el rango del circuito es más ancho que el folleto; el **delay máximo está por encima del 60** → [A CONFIRMAR] si debe ser por modelo |
+| HPF del 60 | 4 posiciones (off/1/2/3) | igual | coincide |
+| VCF ENV del 60 | **NORMAL / INVERTED** | POS/NEG en la UI | cosmético: solo etiqueta |
+| DCO RANGE · arp · octava | 16'/8'/4' · 1,5–50 Hz, rango 1/2/3, up / up-down / down · DOWN/NORMAL/UP | igual | coincide |
+
+Fuentes: `JUNO-60_OM.pdf`, `JUNO-6_OM.pdf` y la ficha técnica del 60 en support.roland.com
+(«PWM Mode Switch (ENV / MANUAL / LFO)», «Attack Time Knob (1ms~3s) Decay Time Knob (2ms~12s) …
+Release Time Knob (2ms~12s)», «LFO RATE Knob (0.3Hz~20Hz) … DELAY TIME Knob (0~2s)»). Son
+especificaciones del producto: no se copia texto ni código.
+
+### 11.2 Banco de fábrica del 60: 56 patches con sus nombres
+
+`junox-master/patches/Juno60.csv` trae los **56 patches de fábrica** del 60 con nombres reales
+(Strings 1, Brass, Phase Brass, Piano 1, Celesta…) y los 27 campos del panel; `patches/Juno60.js`
+documenta cómo los lee junox:
+
+- `Range`: N = 8', D = 16', U = 4'. · `LFO Trigger`: A = auto, M = manual.
+- `DCO Lfo Mod`: **L / M / E** — la tercera posición del PWM MODE, justo lo que corrige §11.1.
+- `VCF Dir`: N = normal (positivo), I = invertido. · `VCA Dir`: E / G. · `Chorus`: 0 / 1 / 2.
+- Reparto del PWM en el banco: **8 patches en L, 39 en M, 9 en E**.
+
+Es **dato, no código** (el repo es GPL-3.0, pero el contenido es la tabla de patches de Roland) y
+sirve como **fixture de test**: un banco del 60 con el que grabar huellas de render, que es justo la
+deuda que dejó abierta el Gate 0 («no hay banco de render con carga de presets»). No se importa
+aquí: convertir 27 campos de panel a los ~45 parámetros normalizados obliga a decidir semántica
+(polaridad, rango, chorus) y eso es un cambio de producto, no una nota de auditoría.
+
+### 11.3 Lo que no aporta
+
+`parameterReader.js` (suavizado de parámetros), `biquad.js`, `ladderFilter.js` y el resto del motor
+JS son el mismo código que el port de SuperCollider revisado en §10: sin números nuevos de coro ni de
+DCO. El filtro sigue siendo un ladder Moog, no el IR3109 del 60 (§10.5).
