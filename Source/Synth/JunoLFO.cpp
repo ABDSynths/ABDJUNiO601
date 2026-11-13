@@ -31,6 +31,8 @@ void JunoLFO::prepare(double sr, int maxBlockSize)
 {
     juce::ignoreUnused(maxBlockSize);
     sampleRate = sr;
+    analog.setSampleRate(sr);
+    analog.setShape((int)abd::synth::LfoAnalog::Shape::kTriangle);
     reset();
 }
 
@@ -50,6 +52,10 @@ void JunoLFO::reset()
     mAmpInt       = 0.0f;
     currentValue  = 0.0f;
     mWasGated     = false;
+
+    analog.reset();
+    mAnalogTime = 0.0;
+    mAnalogFade = 0.0f;
 }
 
 void JunoLFO::setDepth(float amount)
@@ -74,6 +80,24 @@ void JunoLFO::noteOff()
 
 void JunoLFO::updateGateState(bool gated, bool trigger)
 {
+    // --- Rama analogica J6/J60 ---
+    // El delay se rearma con cada tecla (es el condensador del circuito) y la
+    // fase solo se resetea en MAN: en AUTO el LFO sigue libre, que es lo que
+    // distingue las dos posiciones del switch.
+    if (isAnalog())
+    {
+        const bool isGatedNow = gated || trigger;
+        if (isGatedNow && !mWasGated)
+        {
+            mAnalogTime = 0.0;
+            mAnalogFade = 0.0f;
+            if (triggerMode == abd::synth::LfoTriggerMode::kManual)
+                analog.trigger();
+        }
+        mWasGated = isGatedNow;
+        return;
+    }
+
     bool isGatedNow = gated || trigger;
 
     // We reset on the rising edge of gated state if we are armed
@@ -181,8 +205,36 @@ void JunoLFO::tick106()
     }
 }
 
+float JunoLFO::processAnalog(float lfoRateSlider)
+{
+    const auto& profile = (model == 0) ? abd::synth::kJunoLfoProfileJ6
+                                       : abd::synth::kJunoLfoProfileJ60;
+
+    analog.setRate(profile.rateHz(juce::jlimit(0.0f, 1.0f, lfoRateSlider)));
+    analog.setDelay(0.0f); // el fade-in lo hace el perfil (RC), no LfoAnalog
+
+    // Delay RC del circuito: 1 - exp(-t/tau). JunoLFO::setDelay recibe segundos
+    // y su tope son 3 s, que es el recorrido del mando en el panel.
+    const float tau = profile.delayTauSeconds(juce::jlimit(0.0f, 1.0f, delay / 3.0f));
+    if (tau > 0.0005f && mAnalogFade < 1.0f)
+    {
+        mAnalogTime += 1.0 / sampleRate;
+        mAnalogFade = 1.0f - (float)std::exp(-mAnalogTime / (double)tau);
+    }
+    else if (mAnalogFade <= 0.0f)
+    {
+        mAnalogFade = 1.0f; // sin delay: el LFO vale desde la primera muestra
+    }
+
+    currentValue = analog.nextSample() * depth * mAnalogFade;
+    return currentValue;
+}
+
 float JunoLFO::process(float lfoRateSlider)
 {
+    if (isAnalog())
+        return processAnalog(lfoRateSlider);
+
     if (cal != nullptr)
     {
         int byte  = static_cast<int>(lfoRateSlider * 127.f + 0.5f);

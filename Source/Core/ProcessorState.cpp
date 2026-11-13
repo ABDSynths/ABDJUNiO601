@@ -1,5 +1,9 @@
+#include "../Synth/JunoDcoLfoDepth.h"
 #include "ABDSimpleJuno106AudioProcessor.h"
+#include "ArpModelGate.h"
+#include "JunoModelConfig.h"
 #include "JunoProtocol.h"
+#include "PresetValueMapping.h"
 #include <cmath>
 
 //==============================================================================
@@ -65,13 +69,18 @@ SynthParams ABDSimpleJuno106AudioProcessor::getMirrorParameters()
     p.memoryProtect   = fmtMemoryProtect->load() > 0.5f;
 
     // Model Routing / Selección de Modelos
-    p.modelDCO    = (int)std::lround(fmtModelDCO->load());
-    p.modelHPF    = (int)std::lround(fmtModelHPF->load());
-    p.modelVCF    = (int)std::lround(fmtModelVCF->load());
-    p.modelADSR   = (int)std::lround(fmtModelADSR->load());
-    p.modelChorus = (int)std::lround(fmtModelChorus->load());
+    p.modelDCO  = (int)std::lround(fmtModelDCO->load());
+    p.modelHPF  = (int)std::lround(fmtModelHPF->load());
+    p.modelVCF  = (int)std::lround(fmtModelVCF->load());
+    p.modelADSR = (int)std::lround(fmtModelADSR->load());
+    // F10: en un build de modelo fijo el modelo no es un parametro libre; se
+    // deriva del build. Solo el Super Six (hibrido) los lee del APVTS, porque
+    // alli el usuario cambia de modelo en caliente.
+    p.modelChorus = abd::model::isHybridBuild ? (int)std::lround(fmtModelChorus->load())
+                                              : abd::model::kBuildModelIndex;
     p.modelArp    = (int)std::lround(fmtModelArp->load());
-    p.modelPoly   = (int)std::lround(fmtModelPoly->load());
+    p.modelPoly   = abd::model::isHybridBuild ? (int)std::lround(fmtModelPoly->load())
+                                              : abd::model::kBuildModelIndex;
     p.modelPorta  = (int)std::lround(fmtModelPorta->load());
     p.modelUnison = (int)std::lround(fmtModelUnison->load());
 
@@ -278,13 +287,11 @@ void ABDSimpleJuno106AudioProcessor::applyPerformanceModulations(SynthParams& p)
     // Rate in semitones/second
     p.portamentoRateST = coeff * (1000.f / p.lfoTickRateMs) / 256.f;
 
-    // 2. DCO LFO Depth Taper with shunt: t = t / (1 + k*t - k*t^2)
-    float lfoToDcoRaw = p.lfoToDCO;
-    float shuntK      = p.dcoLfoShuntK;
-    float lfoTaper    = lfoToDcoRaw / (1.0f + shuntK * lfoToDcoRaw - shuntK * lfoToDcoRaw * lfoToDcoRaw);
-
-    // Scale to max semitones
-    p.dcoLfoPitchDepth = lfoTaper * p.dcoLfoMaxSemitones;
+    // 2. Profundidad LFO -> DCO por modelo (ABDShared, JunoDcoLfoDepth.h).
+    //    - 106: taper del pot (k = Rpot/Rshunt) escalado a +/-4 st de la ficha.
+    //    - 6/60: tabla medida sobre hardware, que ya viene en semitonos.
+    //    Lo calcula JunoEngine::renderAudio, no este fichero: los renders
+    //    offline no pasan por aqui y se quedarian con el default.
 }
 
 //==============================================================================
@@ -339,15 +346,9 @@ void ABDSimpleJuno106AudioProcessor::applyPresetState(const juce::ValueTree& vt)
             float val  = (float)(double)vt.getProperty(propName);
             auto range = p->getNormalisableRange();
 
-            // [Safety] Adaptive Normalization
-            if (range.end > 3.1f && val > 1.001f)
-            {
-                val /= range.end;
-            }
-            else if (propName == "tune" && (val < -1.0f || val > 1.0f))
-            {
-                val = range.convertTo0to1(val);
-            }
+            // Valor guardado -> 0..1, con los parametros escalonados resueltos
+            // por rango y no por heuristica de magnitud (F4 del informe).
+            val = abd::preset::toNormalized01(val, range);
 
             // [Audit] Log suspicious values that might cause silence
             if (val < 0.001f && (propName == "vcfFreq" || propName == "vcaLevel"))

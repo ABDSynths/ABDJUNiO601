@@ -44,8 +44,6 @@ void Voice::onPrepare()
 {
     int maxBlockSize = getBlockSize();
     dco.prepare(sr, maxBlockSize);
-    voiceLFO.prepare(sr, maxBlockSize);
-    voiceLFO.reset();
 
     juce::dsp::ProcessSpec spec;
     spec.sampleRate       = sr;
@@ -232,8 +230,14 @@ void Voice::updateParams(const SynthParams& p)
     dco.setSubLevel(p.subOscLevel);
     dco.setNoiseLevel(p.noiseLevel);
     dco.setPWM(p.pwmAmount);
-    dco.setPWMMode(static_cast<JunoDCO::PWMMode>(p.pwmMode));
-    dco.setLFODepth(p.lfoToDCO);
+    // Vocabulario del panel (SynthParams): 0 = LFO, 1 = MAN, 2 = ENV.
+    // El enum del DSP tiene otro orden (Manual = 0), asi que un static_cast
+    // dejaba el interruptor invertido: el init — que el panel pone en LFO —
+    // sonaba a MAN fijo, y el barrido de PWM nunca ocurria (F1 del Sprint 18).
+    const auto pwmMode = (p.pwmMode == 0)   ? JunoDCO::PWMMode::LFO
+                         : (p.pwmMode == 2) ? JunoDCO::PWMMode::Env
+                                            : JunoDCO::PWMMode::Manual;
+    dco.setPWMMode(pwmMode);
     dco.setMasterClock(p.masterClockHz);
     dco.setModel(GET_MODEL_DCO(p));
 
@@ -293,9 +297,6 @@ void Voice::updateParams(const SynthParams& p)
     dco.setPwmSlew(p.pwmSlewRateManual, p.pwmSlewRateLFO);
     dco.setNoiseGainScale(p.noiseGainScale);
 
-    voiceLFO.setCalibrationSettings(calibrationPtr);
-    voiceLFO.setDepth(1.0f);
-    voiceLFO.setDelay(p.lfoDelay * p.lfoDelayMax);
     updateHPF();
 }
 
@@ -305,7 +306,14 @@ void Voice::updateHPF(int position)
     int hpfModel  = GET_MODEL_HPF(params);
     if (hpfModel == 0)
     {
+        // Juno-6: potenciometro continuo. hpfFreq da el escalon y hpfFreqFine la
+        // fraccion dentro de el, de modo que los cuatro anclajes medidos se
+        // conservan y entre ellos la curva PCHIP no tiene escalones.
         hpf.setMode(HPFMode::J6Continuous);
+        const float fine  = juce::jlimit(0.0f, 1.0f, params.hpfFreqFine);
+        const float steps = juce::jlimit(0.0f, 3.0f, (float)activePos + fine);
+        hpf.setContinuousPosition(steps / 3.0f, params.hpfBassBoostGain);
+        return;
     }
     else if (hpfModel == 1)
     {
@@ -440,19 +448,12 @@ float Voice::updatePitch(int numSamples)
 
 void Voice::renderVoiceCycles(float* voiceData, int numSamples, const std::vector<float>& lfoBuffer, float neighborCrosstalk)
 {
-    juce::ignoreUnused(lfoBuffer);
-    const float bleedLin = std::pow(10.0f, params.vcaBleed / 20.0f);
+    const bool hasLfoBuffer = (int)lfoBuffer.size() >= numSamples;
+    const float bleedLin    = std::pow(10.0f, params.vcaBleed / 20.0f);
 
     float tickRateMs  = std::max(0.5f, params.adsrMcuRate);
     double tickRateHz = 1000.0 / (double)tickRateMs;
     float tickStep    = (float)(tickRateHz / sr);
-
-    // Update LFO gate state at block level
-    voiceLFO.updateGateState(isGateOn, stealPending);
-
-    // Tick voiceLFO at tick rate (~234.2 Hz) inside the sample processing loop
-    double samplesPerTick                 = sr / tickRateHz;
-    static double voiceLfoTimeAccumulator = 0.0;
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -479,19 +480,17 @@ void Voice::renderVoiceCycles(float* voiceData, int numSamples, const std::vecto
             smoothedVCALevel.setTargetValue(mVcaDacNext);
         }
 
-        voiceLfoTimeAccumulator += 1.0;
-        if (voiceLfoTimeAccumulator >= samplesPerTick)
-        {
-            voiceLfoTimeAccumulator -= samplesPerTick;
-            voiceLFO.tick106();
-        }
+        float envVal = adsr.getNextSample();
 
-        float envVal        = adsr.getNextSample();
-        float voiceLfoValue = voiceLFO.process(params.lfoRate);
+        // Un solo LFO para todo el motor (Sprint 18, Fase C): JunoEngine lo genera
+        // una vez por bloque y se reparte a las voces. Antes cada voz corria su
+        // copia con un acumulador `static`, o sea compartido por las seis: las
+        // voces iban desfasadas entre si y el delay se rearmaba por nota.
+        float voiceLfoValue = hasLfoBuffer ? lfoBuffer[(size_t)i] : 0.0f;
 
         // [Fidelity Build 101] Scaled Mixer with Sub & Noise multipliers
         dco.setSubLevel(params.subOscLevel * params.subGainScale);
-        float dcoSample = dco.getNextSample(voiceLfoValue);
+        float dcoSample = dco.getNextSample(voiceLfoValue, envVal);
 
         float rippleNoise = (noiseGen.nextFloat() - 0.5f) * params.vcaRippleDepth * envVal;
 

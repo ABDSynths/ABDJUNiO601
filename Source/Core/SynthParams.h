@@ -12,7 +12,7 @@ struct SynthParams
     bool sawOn      = true;
     bool pulseOn    = false;
     float pwmAmount = 0.0f;
-    int pwmMode     = 0; // 0=LFO, 1=Manual
+    int pwmMode     = 0; // 0=LFO, 1=MAN, 2=ENV (posiciones del panel; el DSP mapea en JunoVoice)
 
     float subOscLevel = 0.0f;
     float noiseLevel  = 0.0f;
@@ -56,6 +56,10 @@ struct SynthParams
     float kybdTracking = 0.0f;
     int vcfPolarity    = 0;
     int hpfFreq        = 0;
+    // Solo Juno-6: posicion fraccionaria (0..1) dentro del escalon de hpfFreq.
+    // El 6 lleva potenciometro continuo; el 60 y el 106, conmutador de cuatro
+    // posiciones, asi que en esos dos se queda en 0 y manda hpfFreq.
+    float hpfFreqFine = 0.0f;
 
     // [Fidelidad] Global Preferences
     int midiChannel = 1;
@@ -201,6 +205,7 @@ struct SynthParams
     juce::String notes        = "";
     juce::String creationDate = "";
     bool isFavorite           = false;
+    bool arpHold              = false; // latched: el arp sigue al soltar
     bool memoryProtect        = false; // [New] Hardware-accurate write protection
 
     // Diagnostic Cycle States (Read-only for UI)
@@ -252,7 +257,8 @@ struct SynthParams
 #define GET_MODEL_VCF(p) 2
 #define GET_MODEL_ADSR(p) 2
 #define GET_MODEL_CHORUS(p) 2
-#define GET_MODEL_ARP(p) -1
+// -1 no significa "off" para el motor (compara con 2). Ver ArpModelGate.h.
+#define GET_MODEL_ARP(p) 2
 #define GET_MODEL_POLY(p) 2
 #define GET_MODEL_PORTA(p) 2
 #define GET_MODEL_UNISON(p) 2
@@ -326,7 +332,8 @@ struct SynthParams
                std::abs(lfoToVCF - other.lfoToVCF) < tol &&
                std::abs(kybdTracking - other.kybdTracking) < tol &&
                vcfPolarity == other.vcfPolarity &&
-               hpfFreq == other.hpfFreq;
+               hpfFreq == other.hpfFreq &&
+               std::abs(hpfFreqFine - other.hpfFreqFine) < tol;
     }
 };
 

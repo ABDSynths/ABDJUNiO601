@@ -1,14 +1,14 @@
 #pragma once
+#include "BBDFilter.h"
 #include <JuceHeader.h>
 #include <array>
 #include <cmath>
 #include <vector>
-#include "BBDFilter.h"
 
 struct RailRipple
 {
     float mPhase = 0.f;
-    float mInc = 0.f;
+    float mInc   = 0.f;
     float mA1 = 0.f, mA2 = 0.f, mA3 = 0.f;
 
     void SetMainsHz(float mainsHz, float sampleRate)
@@ -36,49 +36,49 @@ struct RailRipple
 
 struct AnalogFloorNoise
 {
-    uint32_t mSeed = 0x12345678u;
-    float mLpState = 0.f;
-    float mLpCoeff = 0.f;
+    uint32_t mSeed    = 0x12345678u;
+    float mLpState    = 0.f;
+    float mLpCoeff    = 0.f;
     float mShelfState = 0.f;
     float mShelfCoeff = 0.f;
-    float mShelfGain = 0.f;
-    float mPink0=0, mPink1=0, mPink2=0, mPink3=0, mPink4=0, mPink5=0, mPink6=0;
+    float mShelfGain  = 0.f;
+    float mPink0 = 0, mPink1 = 0, mPink2 = 0, mPink3 = 0, mPink4 = 0, mPink5 = 0, mPink6 = 0;
     bool mPinkEnabled = false;
 
     void Init(float sampleRate, float cutoffHz = 20000.f)
     {
         const float fc = std::min(cutoffHz, sampleRate * 0.45f);
-        mLpCoeff = 1.f - std::exp(-2.f * juce::MathConstants<float>::pi * fc / sampleRate);
-        mShelfCoeff = 0.f;
-        mShelfGain = 0.f;
+        mLpCoeff       = 1.f - std::exp(-2.f * juce::MathConstants<float>::pi * fc / sampleRate);
+        mShelfCoeff    = 0.f;
+        mShelfGain     = 0.f;
     }
 
     void SetHighShelf(float shelfFcHz, float hfBoostDb, float sampleRate)
     {
         const float fc = std::min(shelfFcHz, sampleRate * 0.45f);
-        mShelfCoeff = 1.f - std::exp(-2.f * juce::MathConstants<float>::pi * fc / sampleRate);
-        mShelfGain  = std::pow(10.f, hfBoostDb / 20.f) - 1.f;
+        mShelfCoeff    = 1.f - std::exp(-2.f * juce::MathConstants<float>::pi * fc / sampleRate);
+        mShelfGain     = std::pow(10.f, hfBoostDb / 20.f) - 1.f;
     }
 
     float Process(float whiteToPink = 0.0f)
     {
-        mSeed = mSeed * 196314165u + 907633515u;
+        mSeed       = mSeed * 196314165u + 907633515u;
         float white = (2.f * static_cast<float>(mSeed) / static_cast<float>(0xFFFFFFFFu)) - 1.f;
 
         float noiseOut = white;
         if (mPinkEnabled)
         {
-            mPink0 = 0.99886f * mPink0 + white * 0.0555179f;
-            mPink1 = 0.99332f * mPink1 + white * 0.0750759f;
-            mPink2 = 0.96900f * mPink2 + white * 0.1538520f;
-            mPink3 = 0.86650f * mPink3 + white * 0.3104856f;
-            mPink4 = 0.55000f * mPink4 + white * 0.5329522f;
-            mPink5 = -0.7616f * mPink5 - white * 0.0168980f;
+            mPink0     = 0.99886f * mPink0 + white * 0.0555179f;
+            mPink1     = 0.99332f * mPink1 + white * 0.0750759f;
+            mPink2     = 0.96900f * mPink2 + white * 0.1538520f;
+            mPink3     = 0.86650f * mPink3 + white * 0.3104856f;
+            mPink4     = 0.55000f * mPink4 + white * 0.5329522f;
+            mPink5     = -0.7616f * mPink5 - white * 0.0168980f;
             float pink = mPink0 + mPink1 + mPink2 + mPink3 + mPink4 + mPink5 + mPink6 + white * 0.5362f;
-            mPink6 = white * 0.115926f;
+            mPink6     = white * 0.115926f;
 
             float pinkOut = pink * 0.11f;
-            noiseOut = pinkOut * (1.f - whiteToPink) + white * whiteToPink;
+            noiseOut      = pinkOut * (1.f - whiteToPink) + white * whiteToPink;
         }
         else
         {
@@ -98,21 +98,25 @@ struct AnalogFloorNoise
 struct ClickRing
 {
     float mFreqCoeff = 0.f;
-    float mDamp = 0.f;
+    float mDamp      = 0.f;
     float mLow = 0.f, mBand = 0.f;
 
     void Init(float resHz, float Q, float sampleRate)
     {
         mFreqCoeff = 2.f * std::sin(juce::MathConstants<float>::pi * resHz / sampleRate);
-        mDamp = 1.f / Q;
+        mDamp      = 1.f / Q;
         Reset();
     }
 
-    void Reset() { mLow = 0.f; mBand = 0.f; }
+    void Reset()
+    {
+        mLow  = 0.f;
+        mBand = 0.f;
+    }
 
     float Process(float input)
     {
-        mLow  += mFreqCoeff * mBand;
+        mLow += mFreqCoeff * mBand;
         float high = input - mLow - mDamp * mBand;
         mBand += mFreqCoeff * high;
         return mLow;
@@ -130,13 +134,13 @@ struct LeakNoise
     void Init(float sampleRate, float hpCornerHz = 1500.f)
     {
         float piVal = juce::MathConstants<float>::pi;
-        mHpCoeff = 1.f - std::exp(-2.f * piVal * hpCornerHz / sampleRate);
-        mLpCoeff = 1.f - std::exp(-2.f * piVal * 4000.f / sampleRate);
+        mHpCoeff    = 1.f - std::exp(-2.f * piVal * hpCornerHz / sampleRate);
+        mLpCoeff    = 1.f - std::exp(-2.f * piVal * 4000.f / sampleRate);
     }
-  
+
     float Process()
     {
-        mSeed = mSeed * 196314165u + 907633515u;
+        mSeed       = mSeed * 196314165u + 907633515u;
         float white = (2.f * static_cast<float>(mSeed) / static_cast<float>(0xFFFFFFFFu)) - 1.f;
         mHpState += mHpCoeff * (white - mHpState);
         float hp = white - mHpState;
@@ -147,20 +151,28 @@ struct LeakNoise
 
 struct BBDClick
 {
-    int mCounter = -1;
-    int mDurationSamples = 0;
-    bool mWasInZone = false;
+    int mCounter                             = -1;
+    int mDurationSamples                     = 0;
+    bool mWasInZone                          = false;
     static constexpr float kTriggerThreshold = 0.95f;
-    static constexpr float kDurationMs = 180.f;
+    static constexpr float kDurationMs       = 180.f;
 
     void Init(float sampleRate)
     {
         mDurationSamples = static_cast<int>(kDurationMs * 0.001f * sampleRate);
     }
 
-    void Reset() { mCounter = -1; mWasInZone = false; }
+    void Reset()
+    {
+        mCounter   = -1;
+        mWasInZone = false;
+    }
 
-    void Suppress() { mCounter = -1; mWasInZone = true; }
+    void Suppress()
+    {
+        mCounter   = -1;
+        mWasInZone = true;
+    }
 
     float Process(float lfoForLine)
     {
@@ -187,12 +199,12 @@ struct BBDClick
         if (t < kAsymPoint)
         {
             float u = t / kAsymPoint;
-            out = -std::exp(-kLeadDecayRate * u) * std::sin(piVal * u);
+            out     = -std::exp(-kLeadDecayRate * u) * std::sin(piVal * u);
         }
         else
         {
             float u = (t - kAsymPoint) / (1.f - kAsymPoint);
-            out = kSecondLobeScale * std::exp(-kTrailDecayRate * u) * std::sin(piVal * u);
+            out     = kSecondLobeScale * std::exp(-kTrailDecayRate * u) * std::sin(piVal * u);
         }
         return out;
     }
@@ -209,16 +221,16 @@ struct BBDLine
     BBDFilter mPreFilter;
     BBDFilter mPostFilter;
 
-    float mSatDrive = 0.12f;
+    float mSatDrive       = 0.12f;
     float mSatDriveSmooth = 0.12f;
-    float mSampleRate = 44100.f;
+    float mSampleRate     = 44100.f;
 
     void Init(float sampleRate, float biquadFc)
     {
         mSampleRate = sampleRate;
 
         int minLen = static_cast<int>(sampleRate * 0.020f) + 4;
-        int len = 1;
+        int len    = 1;
         while (len < minLen) len <<= 1;
         mBuf.assign(static_cast<size_t>(len), 0.f);
         mMask = len - 1;
@@ -250,29 +262,29 @@ struct BBDLine
         float rPos = static_cast<float>(mWPos) - delaySamples;
         if (rPos < 0.f) rPos += static_cast<float>(mMask + 1);
 
-        int i1 = static_cast<int>(rPos);
+        int i1     = static_cast<int>(rPos);
         float frac = rPos - static_cast<float>(i1);
 
         return Hermite(frac,
-            mBuf[(i1 - 1) & mMask],
-            mBuf[i1 & mMask],
-            mBuf[(i1 + 1) & mMask],
-            mBuf[(i1 + 2) & mMask]);
+                       mBuf[(i1 - 1) & mMask],
+                       mBuf[i1 & mMask],
+                       mBuf[(i1 + 1) & mMask],
+                       mBuf[(i1 + 2) & mMask]);
     }
 
     float Process(float input, float delaySamples, float injectedNoise = 0.f)
     {
         float withNoise = input + injectedNoise;
-        float filtered = mPreFilter.Process(withNoise);
+        float filtered  = mPreFilter.Process(withNoise);
 
         mSatDriveSmooth += (mSatDrive - mSatDriveSmooth) * 0.001f;
-        float sd = mSatDriveSmooth;
+        float sd  = mSatDriveSmooth;
         float sat = (sd > 0.01f) ? std::tanh(filtered * sd) / sd : filtered;
 
         mBuf[mWPos & mMask] = sat;
-        float wet = ReadHermite(delaySamples);
-        mWPos = (mWPos + 1) & mMask;
-        float out = mPostFilter.Process(wet);
+        float wet           = ReadHermite(delaySamples);
+        mWPos               = (mWPos + 1) & mMask;
+        float out           = mPostFilter.Process(wet);
 
         return out;
     }
@@ -290,35 +302,58 @@ struct BBDLine
 class ChorusBBD
 {
 public:
-    enum class Mode { Off, ChorusI, ChorusII, ChorusBoth };
-    enum class ChorusModel { J60 = 0, J106 };
+    enum class Mode
+    {
+        Off,
+        ChorusI,
+        ChorusII,
+        ChorusBoth
+    };
+    enum class ChorusModel
+    {
+        J60 = 0,
+        J106
+    };
 
     ChorusBBD();
     ~ChorusBBD() = default;
 
     void prepare(double sampleRate, int maxBlockSize);
     void reset();
-    
+
     void setMode(Mode m);
     void setChorusModel(ChorusModel model) { chorusModel = model; }
     ChorusModel getChorusModel() const { return chorusModel; }
-    void setRate(float hz)      { lfoRate = juce::jlimit(0.1f, 15.0f, hz); }
-    void setDepth(float d)      { m_depth = juce::jlimit(0.0f, 1.0f, d); }
-    void setMix(float w)        { wetMix = juce::jlimit(0.0f, 1.0f, w); }
+    void setRate(float hz) { lfoRate = juce::jlimit(0.1f, 15.0f, hz); }
+    void setDepth(float d) { m_depth = juce::jlimit(0.0f, 1.0f, d); }
+    void setMix(float w) { wetMix = juce::jlimit(0.0f, 1.0f, w); }
     void setHissLevel(float db) { hissLvlDb = juce::jlimit(-96.0f, -40.0f, db); }
     void setHissColor(float color) { calHissColor = color; }
-    
+
     // [Build 29] Calibration Overrides
-    void setCalibrationParams(float dI, float dII, float dryGain, float wetGain, float depth, float sat, float cutoff, float bothRate) {
-        calDelayI = dI;
-        calDelayII = dII;
-        calGainDry = dryGain;
-        calGainWet = wetGain;
-        calModDepth = depth;
-        calSatBoost = sat;
+    void setCalibrationParams(float dI, float dII, float dryGain, float wetGain, float depth, float sat, float cutoff, float bothRate)
+    {
+        calDelayI       = dI;
+        calDelayII      = dII;
+        calGainDry      = dryGain;
+        calGainWet      = wetGain;
+        calModDepth     = depth;
+        calSatBoost     = sat;
         calFilterCutoff = cutoff;
-        calBothRate = bothRate;
+        calBothRate     = bothRate;
     }
+
+    /** Re-inicializa las lineas BBD con otro corte. NO es RT-safe (reasigna los
+        buffers): solo desde el hilo de mensajes, al cargar la calibracion. */
+    void setFilterCutoff(float hz)
+    {
+        if (std::abs(hz - calFilterCutoff) < 0.5f) return;
+        calFilterCutoff = hz;
+        lineL.Init((float)sr, calFilterCutoff);
+        lineR.Init((float)sr, calFilterCutoff);
+    }
+
+    float getFilterCutoff() const { return calFilterCutoff; }
 
     void setHissMultiplier(float m) { hissMultiplier = juce::jlimit(0.0f, 2.0f, m); }
     void setNoiseWear(float wear) { setHissMultiplier(wear); } // BBD Noise/Wear slider
@@ -327,42 +362,42 @@ public:
     void process(juce::AudioBuffer<float>& buffer);
 
 private:
-    ChorusModel chorusModel { ChorusModel::J106 };
+    ChorusModel chorusModel{ChorusModel::J106};
 
     //-- Parameters ---------------------------------------------------------
-    Mode  mode     { Mode::Off };
-    float lfoRate  { 0.513f };
-    float m_depth    { 0.65f  };
-    float wetMix   { 0.50f  };
-    float hissLvlDb { -52.0f };
-    double sr      { 44100.0 };
+    Mode mode{Mode::Off};
+    float lfoRate{0.513f};
+    float m_depth{0.65f};
+    float wetMix{0.50f};
+    float hissLvlDb{-52.0f};
+    double sr{44100.0};
 
     // [Build 29] Calibration Values
-    float calDelayI { 3.3f };
-    float calDelayII { 3.3f };
-    float calGainDry { 0.863f };
-    float calGainWet { 1.257f };
-    float calModDepth { 1.5f };
-    float calSatBoost { 1.2f };
-    float calFilterCutoff { 9661.0f };
-    float calBothRate { 7.7f };
+    float calDelayI{3.3f};
+    float calDelayII{3.3f};
+    float calGainDry{0.863f};
+    float calGainWet{1.257f};
+    float calModDepth{1.5f};
+    float calSatBoost{1.2f};
+    float calFilterCutoff{9661.0f};
+    float calBothRate{7.7f};
 
-    //── Delay lines ────────────────────────────────────────────────────────
+    // ── Delay lines ────────────────────────────────────────────────────────
     BBDLine lineL, lineR;
 
-    //── Physical Modeling Glitches & Noise ────────────────────────────────
+    // ── Physical Modeling Glitches & Noise ────────────────────────────────
     BBDClick clickL_Pri, clickR_Pri;
     BBDClick clickL_Slo, clickR_Slo;
     ClickRing clickRingL, clickRingR;
     LeakNoise leakNoiseL, leakNoiseR;
 
-    //── LFO ────────────────────────────────────────────────────────────────
-    double lfoPhase { 0.0 };
-    Mode prevMode { Mode::Off };
+    // ── LFO ────────────────────────────────────────────────────────────────
+    double lfoPhase{0.0};
+    Mode prevMode{Mode::Off};
 
-    //── Wet Noise & Ripple ────────────────────────────────────────────────
+    // ── Wet Noise & Ripple ────────────────────────────────────────────────
     AnalogFloorNoise wetNoiseL, wetNoiseR;
     RailRipple wetRipple;
-    float hissMultiplier { 1.0f };
-    float calHissColor { 0.4f };
+    float hissMultiplier{1.0f};
+    float calHissColor{0.4f};
 };

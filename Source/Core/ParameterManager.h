@@ -37,6 +37,7 @@ public:
         fmtNoise           = apvts.getRawParameterValue("noise");
         fmtLfoToDCO        = apvts.getRawParameterValue("lfoToDCO");
         fmtHpfFreq         = apvts.getRawParameterValue("hpfFreq");
+        fmtHpfFreqFine     = apvts.getRawParameterValue("hpfFreqFine");
         fmtVcfFreq         = apvts.getRawParameterValue("vcfFreq");
         fmtResonance       = apvts.getRawParameterValue("resonance");
         fmtThermalDrift    = apvts.getRawParameterValue("thermalDrift");
@@ -78,6 +79,7 @@ public:
         fmtLcdBrightness   = apvts.getRawParameterValue("lcdBrightness");
         fmtNumVoices       = apvts.getRawParameterValue("numVoices");
         fmtSustainInverted = apvts.getRawParameterValue("sustainInverted");
+        fmtArpHold         = apvts.getRawParameterValue("arpHold");
         fmtChorusHiss      = apvts.getRawParameterValue("chorusHiss");
         fmtMidiFunction    = apvts.getRawParameterValue("midiFunction");
         fmtLowCpuMode      = apvts.getRawParameterValue("lowCpuMode");
@@ -103,6 +105,7 @@ public:
         p.noiseLevel        = fmtNoise->load();
         p.lfoToDCO          = fmtLfoToDCO->load();
         p.hpfFreq           = (int)std::lround(fmtHpfFreq->load());
+        p.hpfFreqFine       = fmtHpfFreqFine->load();
         p.vcfFreq           = fmtVcfFreq->load();
         p.resonance         = fmtResonance->load();
         p.thermalDrift      = fmtThermalDrift->load();
@@ -143,6 +146,7 @@ public:
         p.lcdBrightness   = fmtLcdBrightness->load();
         p.numVoices       = (int)std::lround(fmtNumVoices->load());
         p.sustainInverted = fmtSustainInverted->load() > 0.5f;
+        p.arpHold         = fmtArpHold->load() > 0.5f;
         p.chorusHiss      = fmtChorusHiss->load();
         p.midiFunction    = (int)std::lround(fmtMidiFunction->load());
         p.lowCpuMode      = fmtLowCpuMode->load() > 0.5f;
@@ -220,6 +224,7 @@ private:
     {
         fmtDcoRange = fmtSawOn = fmtPulseOn = fmtPwm = fmtPwmMode = nullptr;
         fmtSubOsc = fmtNoise = fmtLfoToDCO = fmtHpfFreq = fmtVcfFreq = nullptr;
+        fmtHpfFreqFine                                               = nullptr;
         fmtResonance = fmtThermalDrift = fmtUnisonWidth = fmtUnisonDetune = nullptr;
         fmtChorusMix = fmtVcfPolarity = fmtKybdTracking = fmtLfoToVCF = nullptr;
         fmtVcaMode = fmtVcaLevel = fmtAttack = fmtDecay = fmtSustain = nullptr;
@@ -245,6 +250,7 @@ private:
     std::atomic<float>* fmtNoise           = nullptr;
     std::atomic<float>* fmtLfoToDCO        = nullptr;
     std::atomic<float>* fmtHpfFreq         = nullptr;
+    std::atomic<float>* fmtHpfFreqFine     = nullptr;
     std::atomic<float>* fmtVcfFreq         = nullptr;
     std::atomic<float>* fmtResonance       = nullptr;
     std::atomic<float>* fmtThermalDrift    = nullptr;
@@ -285,6 +291,7 @@ private:
     std::atomic<float>* fmtLcdBrightness   = nullptr;
     std::atomic<float>* fmtNumVoices       = nullptr;
     std::atomic<float>* fmtSustainInverted = nullptr;
+    std::atomic<float>* fmtArpHold         = nullptr;
     std::atomic<float>* fmtChorusHiss      = nullptr;
     std::atomic<float>* fmtMidiFunction    = nullptr;
     std::atomic<float>* fmtLowCpuMode      = nullptr;

@@ -1,4 +1,6 @@
 #include "JunoEngine.h"
+#include "../Synth/JunoDcoLfoDepth.h"
+#include "ArpModelGate.h"
 #include "CalibrationSettings.h"
 #include "JunoConstants.h"
 
@@ -80,6 +82,12 @@ void JunoEngine::setCalibrationSettings(CalibrationSettings* cal)
 {
     masterLFO.setCalibrationSettings(cal);
     voiceManager.setCalibrationSettings(cal);
+
+    // El coro lee chorusFilterCutoff dentro de prepare(), y la calibracion llega
+    // despues (prepareToPlay corre antes de cargarla). Se re-aplica aqui, que es
+    // hilo de mensajes y puede reasignar las lineas de retardo sin glitches.
+    if (cal != nullptr)
+        chorus.setFilterCutoff(cal->getValue("chorusFilterCutoff"));
 }
 
 void JunoEngine::setLfoCalibration(CalibrationSettings* cal)
@@ -194,12 +202,15 @@ void JunoEngine::updateThermalDrift(SynthParams& params)
 
 void JunoEngine::updateArpFromParams(const SynthParams& params)
 {
-    arpEnabledCache          = params.arpEnabled && (params.modelArp != 2);
+    // El 106 no tiene arpegiador: se mira el modelo de destino ademas del
+    // parametro (G3). Un preset con modelArp 1 no lo resucita en un 106.
+    arpEnabledCache          = params.arpEnabled && abd::model::arpAllowed(targetModel, params.modelArp);
     arpeggiator->mEnabled    = arpEnabledCache;
     arpeggiator->mMode       = params.arpMode;
     arpeggiator->mRange      = params.arpRange;
     arpeggiator->mRate       = JunoArpeggiator::arpRate(params.arpRate);
     arpeggiator->mSyncToHost = params.arpSync;
+    arpeggiator->SetHold(params.arpHold);
     if (params.arpSync)
     {
         arpeggiator->mHostPlaying = hostPlaying;
@@ -237,9 +248,12 @@ void JunoEngine::process(SynthParams& params, juce::AudioBuffer<float>& buffer, 
 
     renderAudio(params, buffer, numSamples, lfoTrig);
     applyChorus(params, buffer, numSamples);
+    // El siseo va ANTES del volumen maestro: en el hardware sale del mismo
+    // amplificador de salida, asi que tiene que escalar con el y pasar por el
+    // saturador. Antes se sumaba despues de todo y no lo hacia.
+    applyNoiseFloor(params, buffer, numSamples);
     processMasterEffects(params, buffer, numSamples);
     applyTapeEcho(params, buffer, numSamples);
-    applyNoiseFloor(params, buffer, numSamples);
 }
 
 void JunoEngine::renderAudio(SynthParams& params, juce::AudioBuffer<float>& buffer, int numSamples, bool lfoTrig)
@@ -248,6 +262,22 @@ void JunoEngine::renderAudio(SynthParams& params, juce::AudioBuffer<float>& buff
     const double sr = sampleRate;
 
     bool anyHeld = voiceManager.isAnyNoteHeld();
+
+    // Profundidad LFO -> DCO derivada del deslizador UNA sola vez, por modelo
+    // (ABDShared/JunoDcoLfoDepth.h). Se hace aqui y no en el processor para que
+    // cualquier llamador del motor (plugin, tests offline) vea lo mismo.
+    params.dcoLfoPitchDepth = abd::synth::junoDcoLfoDepthSemitones(GET_MODEL_DCO(params),
+                                                                   params.lfoToDCO,
+                                                                   params.dcoLfoMaxSemitones,
+                                                                   params.dcoLfoShuntK);
+
+    // Un solo LFO para todo el motor (Sprint 18, Fase C): el 106 con su tabla ROM
+    // de firmware y el 6/60 con el perfil analogo compartido (ABDShared).
+    masterLFO.setModel(GET_MODEL_DCO(params));
+    // En el 106 `lfoTrig` es un pulsador momentaneo; en el 6/60 es el switch
+    // AUTO/MAN: apagado deja el LFO libre, encendido rearma la fase por tecla.
+    masterLFO.setTriggerMode(lfoTrig ? abd::synth::LfoTriggerMode::kManual
+                                     : abd::synth::LfoTriggerMode::kAuto);
 
     masterLFO.setDepth(1.0f);
     masterLFO.setDelay(params.lfoDelay * params.lfoDelayMax);

@@ -3,6 +3,9 @@
 
 #include <JuceHeader.h>
 
+#include "JunoLfoProfile.h"
+#include "SynthCore/LfoAnalog.h"
+
 /**
  * JunoLFO - Per-voice LFO delay ramp handler
  *
@@ -24,6 +27,21 @@ public:
     void setDepth(float amount);  // 0 - 1
     void setDelay(float seconds); // 0 - 5 seconds
     void setCalibrationSettings(CalibrationSettings* c) { cal = c; }
+
+    // --- Modelo del LFO (Sprint 18, Fase C) ---
+    // 0/1 = Juno-6/60: triangulo analogo gobernado por el perfil compartido.
+    // 2   = Juno-106: tabla ROM del firmware, intacta.
+    void setModel(int modelIndex) { model = modelIndex; }
+
+    // Solo lo usa la rama analogica: AUTO deja el LFO libre, MAN rearma la fase
+    // en cada tecla. En el 106 este estado no interviene.
+    void setTriggerMode(abd::synth::LfoTriggerMode mode) { triggerMode = mode; }
+
+    bool isAnalog() const { return model != 2; }
+
+    // Fase del LFO analogico (0..1). Expuesta para poder medir la frecuencia real
+    // en los tests sin depender de contar cruces por cero.
+    double getAnalogPhase() const { return analog.getPhase(); }
 
     void noteOn();
     void noteOff();
@@ -65,4 +83,13 @@ private:
     float mAmpInt          = 0.f;  // held onset envelope [0,1]
 
     bool mWasGated = false;
+
+    // --- Rama analogica J6/J60 (perfil compartido) ---
+    int model                              = 2;
+    abd::synth::LfoTriggerMode triggerMode = abd::synth::LfoTriggerMode::kAuto;
+    abd::synth::LfoAnalog analog;
+    double mAnalogTime = 0.0;  // segundos desde el ultimo rearme (delay RC)
+    float mAnalogFade  = 0.0f; // 1 - exp(-t/tau)
+
+    float processAnalog(float lfoRateSlider);
 };
