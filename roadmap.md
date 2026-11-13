@@ -685,6 +685,10 @@ Fuera del sprint, con las referencias que llegaron después:
   VCF, tope de ciclo 94 %). Sus números no valen como dato: coro 0,55/1,5/10 Hz sobre 15 ms, LFO
   `0,0625+20·s^2,5`, delay dependiente de la frecuencia de muestreo, ADSR lineal, VCF de biquads.
   Informe §13. No resuelve ningún [A CONFIRMAR].
+- **Tasas del coro II / I+II**: junox y FM-106 dan 0,863 / 9,75; KR-106 mide 0,842 / 7,85 en un J6.
+  **No se cambian** (informe §12.4): la terna actual ya mezcla un 106 (I) con un J6 (II, I+II), ningún
+  escenario cubre II ni I+II, y el cambio movería 6 patches sin que las 18 filas se enteren. Para
+  revisarlo hacen falta tasas por modelo (el mecanismo ya existe) y escenarios `chorusII`/`chorusBoth`.
 - **Banco de fábrica del 60 (56 patches)**: montado como fixture de render (`Tests/fixtures/Juno60.csv`,
   GPL-3 de junox-master) y añadido al Gate 0 con línea base propia (`Tests/baseline/j60_patches_baseline.csv`).
   El mapeo de los 27 campos está decidido campo a campo en `Tests/baseline/README.md`; no se importa en el

@@ -617,6 +617,46 @@ razón anotada en `Tests/baseline/README.md`.
   `SynthParams`, `CalibrationSettings` y `ChorusBBD`) y el banco exige que `chorusI` se distinga de
   `init`; las 18 huellas se re-grabaron y `chorusI` se mueve un 2–7 % en `zcr` y `centroid`.
 
+### 12.4 Las tasas II e I+II: propuesta, medición y decisión (13-nov-2026)
+
+Propuesta recibida: **I 0,513, II 0,863, I+II 9,75**. Origen: junox
+(`src/junox/chorus.js:127-133`: 0,513 / 0,863 / 9,75) y FM-106
+(`firmware/src/fm106_chorus.h:5-9`: **0,514** / 0,863 / 9,750), dos emuladores independientes. Frente
+a eso, la rama activa de KR-106 da **0,514 / 0,842 / 7,85** con las etiquetas «lfrancis J106 rate»
+(I) y «verified J6» (II e I+II) (`KR106Chorus.h:425-427`), mientras su propia documentación da
+0,513 / 0,863 / 8,00 (`docs/DSP_ARCHITECTURE.md:263-264`). Ni dentro de KR-106 cuadra.
+
+Lo que §12.2 no decía y aquí queda escrito: **nuestra terna ya es híbrida**. I viene de un **106**
+(lfrancis) y II e I+II de un **J6** (KR-106). No es el juego coherente de ninguna de las dos
+máquinas, sino lo que quedó al adoptar la rama activa número a número.
+
+Medido aplicando la propuesta entera y recompilando (`build_j106`, misma sesión):
+
+- **0 de las 18 filas se mueven.** El peor cambio es `centroid` 0,98 % en `2,chorusI`, y `peak`
+  0,66 %; por debajo de las tolerancias (0,5 / 1 / 2 %). Re-grabar las 18 filas registraría el
+  mismo sonido con más decimales.
+- **6 de los 7 patches con coro II sí se mueven** (12, 13, 16, 26, 36, 61; 58 se queda dentro):
+  8 líneas de fallo en el banco de 56.
+- **Aislando el cambio**: con sólo II e I+II movidos, las 18 filas siguen sin moverse y los mismos
+  6 patches fallan. El cambio de I (0,514 → 0,513, un 0,19 %) no toca las 18 pero sí mueve dos
+  patches de coro I (33 y 75) más del 2 % (`zcr` 1046,7 → 1077,8 en el 33). Es decir: el banco de
+  patches detecta hasta un 0,2 % de cambio de tasa, y el de 18 es ciego a todo esto.
+- **Cobertura**: ningún escenario usa coro II ni I+II; el banco de patches llega a II (7 patches)
+  pero **el modo I+II no lo cubre nada**, así que un salto del 24 % ahí entraría sin medirse.
+
+**Decisión: no se mueven.** No porque 0,863 / 9,75 sean peores, sino porque:
+
+1. la elección es de **máquina** (J106 frente a J6) y la terna actual ya mezcla las dos; sustituirla
+   por otra mezcla no arregla el problema de fondo;
+2. el 9,75 no lo cubre ningún test y el 0,863 sólo el banco de patches;
+3. no hay medida propia (ni hardware disponible) que desempate entre los dos juegos.
+
+**Por eso tampoco se re-graba la línea base**: no ha cambiado nada. Prerrequisitos para revisarlo:
+(a) decidir la máquina o pasar las tasas a calibración **por modelo** — el mecanismo
+`getValueForModel` ya existe y es lo que el hardware sugiere, porque el 106 y el 60 no comparten
+LFO de coro; (b) añadir escenarios `chorusII` y `chorusBoth` al Gate 0 con la misma invariante que
+los demás. Sin (a) y (b), mover las tasas es un cambio de sonido que no se puede verificar.
+
 ---
 
 ## 13. UltraMaster Juno-6 (juno6-master, 2000): el abuelo de KR-106 (2026-11-13)
