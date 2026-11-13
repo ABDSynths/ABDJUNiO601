@@ -236,8 +236,8 @@ void setupChorusI(SynthParams& p)
     p.chorusMode = 1;
 }
 
+/** Los escenarios del banco. El init no es uno de ellos: es la base del rig. */
 const Scenario kScenarios[] = {
-    {"init", nullptr},
     {"pwm_man", &setupPwmMan},
     {"pwm_env", &setupPwmEnv},
     {"lfo", &setupLfo},
@@ -246,6 +246,40 @@ const Scenario kScenarios[] = {
 };
 
 constexpr int kNumScenarios = (int)(sizeof(kScenarios) / sizeof(kScenarios[0]));
+
+// Un escenario muerto da 0,00 % exacto: el rig es determinista y no comparte
+// estado entre escenarios. 0,5 % queda por encima de la cuantizacion de las dos
+// metricas (un cruce son 0,67/s sobre ~523 = 0,13 %) y deja 3,5x de margen al
+// escenario mas flojo medido (lfo en el 106: 1,78 % de centroide). No se pide
+// que el escenario sea el correcto (de eso va la linea base), solo que haga algo.
+constexpr double kMinimumDriftPercent = 0.5;
+
+/** Renderiza un escenario: `setup` nulo es el init (los valores base del rig). */
+Fingerprint renderScenario(int model, void (*setup)(SynthParams&), int numSamples)
+{
+    RenderRig rig;
+    rig.setModel(model);
+    if (setup != nullptr)
+        setup(rig.params);
+
+    rig.engine.noteOn(1, 60, 0.8f);
+
+    std::vector<float> audio;
+    rig.render(audio, numSamples);
+    return measure(audio, RenderRig::kSeconds);
+}
+
+/** Cambio de la huella `f` respecto a `reference`, en %, por la metrica que mas se mueva. */
+double driftPercent(const Fingerprint& reference, const Fingerprint& f)
+{
+    const double zcr = (reference.zcr > 0.0)
+                           ? std::abs(f.zcr - reference.zcr) / reference.zcr
+                           : 0.0;
+    const double cen = (reference.centroid > 0.0)
+                           ? std::abs(f.centroid - reference.centroid) / reference.centroid
+                           : 0.0;
+    return juce::jmax(zcr, cen) * 100.0;
+}
 
 juce::File baselineFile()
 {
@@ -468,32 +502,9 @@ public:
         // cualquier build. El banco no necesita filtrar por modelo.
         for (int model = 0; model <= 2; ++model)
         {
-            // Todo escenario tiene que distinguirse del init en los tres modelos,
-            // no solo el coro. Que los defaults no diverjan no impide que una
-            // regresion deje el escenario muerto: entonces la huella no se mueve,
-            // la linea base tampoco, y el banco sigue "verde" sin cubrir nada (es
-            // justo lo que paso con chorusI).
-            Fingerprint fps[kNumScenarios];
-            bool have[kNumScenarios] = {};
-
-            for (int s = 0; s < kNumScenarios; ++s)
-            {
-                RenderRig rig;
-                rig.setModel(model);
-                if (kScenarios[s].setup != nullptr)
-                    kScenarios[s].setup(rig.params);
-
-                rig.engine.noteOn(1, 60, 0.8f);
-
-                std::vector<float> audio;
-                rig.render(audio, numSamples);
-
-                const Fingerprint f = measure(audio, RenderRig::kSeconds);
-
-                fps[s]  = f;
-                have[s] = true;
-
-                const juce::String key = juce::String(model) + "," + kScenarios[s].name;
+            // Huella, invariantes y linea base de una fila. Con `haveBaseline`
+            // falso solo se emite la huella (es como se regenera el CSV).
+            auto checkRow = [&](const juce::String& key, const Fingerprint& f) {
                 logMessage("BASELINE," + key + "," + juce::String(f.rms, 8) + "," + juce::String(f.rmsThird[0], 8) + "," + juce::String(f.rmsThird[1], 8) + "," + juce::String(f.rmsThird[2], 8) + "," + juce::String(f.peak, 8) + "," + juce::String(f.impulse, 8) + "," + juce::String(f.zcr, 3) + "," + juce::String(f.centroid, 3));
 
                 // Invariantes que deben cumplirse siempre, con o sin linea base.
@@ -501,7 +512,7 @@ public:
                 expect(f.peak < 1.2, key + ": regimen sin desbordar (pico < 1.2 con -12 dB)");
                 expect(std::isfinite(f.centroid) && f.centroid > 0.0, key + ": centroide valido");
 
-                if (!haveBaseline) continue;
+                if (!haveBaseline) return;
 
                 const double expRms  = csvCell(text, key, 2, 2);
                 const double expPeak = csvCell(text, key, 2, 6);
@@ -512,7 +523,7 @@ public:
                 if (expRms <= 0.0)
                 {
                     expect(false, key + ": falta en la linea base");
-                    continue;
+                    return;
                 }
 
                 expectWithinAbsoluteError(f.rms, expRms, expRms * 0.005,
@@ -530,35 +541,25 @@ public:
                                           juce::jmax(1.0, expCen * 0.02),
                                           key + ": centroide estable al 2 %");
                 ++checked;
-            }
+            };
 
-            expect(have[0], juce::String(model) + ": el banco trae init");
+            // El init es la base del rig: una referencia por modelo, no una fila
+            // mas que haya que emparejar por nombre. Todo escenario tiene que
+            // distinguirse de ella; si uno se queda muerto, su huella no se mueve,
+            // la linea base tampoco y el banco sigue "verde" sin cubrir nada (es
+            // justo lo que paso con chorusI).
+            const Fingerprint reference = renderScenario(model, nullptr, numSamples);
+            checkRow(juce::String(model) + ",init", reference);
 
-            // Umbral 1 %: el minimo medido de los cinco escenarios es 1,78 %
-            // (lfo en el 106) y el resto pasa del 2,7 %; con el escenario anulado
-            // el margen baja a 0,0 % en las dos metricas. No se pide que el
-            // escenario sea el correcto (de eso va la linea base), solo que haga
-            // algo.
-            for (int s = 1; s < kNumScenarios; ++s)
+            for (int s = 0; s < kNumScenarios; ++s)
             {
                 const juce::String key = juce::String(model) + "," + kScenarios[s].name;
-                if (!have[0] || !have[s])
-                {
-                    expect(false, key + ": falta init o el escenario");
-                    continue;
-                }
+                const Fingerprint f    = renderScenario(model, kScenarios[s].setup, numSamples);
+                checkRow(key, f);
 
-                const Fingerprint& ini = fps[0];
-                const Fingerprint& fp  = fps[s];
-                const double relZcr    = (ini.zcr > 0.0)
-                                             ? std::abs(fp.zcr - ini.zcr) / ini.zcr
-                                             : 0.0;
-                const double relCen    = (ini.centroid > 0.0)
-                                             ? std::abs(fp.centroid - ini.centroid) / ini.centroid
-                                             : 0.0;
-
-                expect(juce::jmax(relZcr, relCen) > 0.01,
-                       key + ": se distingue de init (zcr " + juce::String((relZcr * 100.0), 2) + " %, centroide " + juce::String((relCen * 100.0), 2) + " %)");
+                const double drift = driftPercent(reference, f);
+                expect(drift > kMinimumDriftPercent,
+                       key + ": se distingue de init (" + juce::String(drift, 2) + " % en zcr o centroide)");
             }
         }
 
