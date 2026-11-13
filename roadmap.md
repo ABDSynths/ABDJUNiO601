@@ -688,7 +688,9 @@ Fuera del sprint, con las referencias que llegaron después:
   forma del PWM (tres estados, mismo LFO global con pulso que abre desde el 50 %, PWM-ENV = ADSR del
   VCF, tope de ciclo 94 %). Sus números no valen como dato: coro 0,55/1,5/10 Hz sobre 15 ms, LFO
   `0,0625+20·s^2,5`, delay dependiente de la frecuencia de muestreo, ADSR lineal, VCF de biquads.
-  Informe §13. No resuelve ningún [A CONFIRMAR].
+  Informe §13. No resuelve ningún [A CONFIRMAR]. **Descartado como motor A/B** (informe §13.4): una
+  diferencia solo diría que no coincidimos con un modelo de 2000, su licencia no permite distribuirlo
+  y es una app GTK-1 con salida OSS, sin destino offline.
 - **Tasas del coro II / I+II**: junox y FM-106 dan 0,863 / 9,75; KR-106 mide 0,842 / 7,85 en un J6.
   **No se cambian** (informe §12.4): la terna actual ya mezcla un 106 (I) con un J6 (II, I+II), ningún
   escenario cubre II ni I+II, y el cambio movería 6 patches sin que las 18 filas se enteren. Para

@@ -690,7 +690,9 @@ firmó KR-106, así que sirve para ver **de dónde vienen** sus números. 26 añ
 
 No es GPL como KR-106 ni junox: "personal use only", prohibida la redistribución y la venta
 (`juno6/juno_chorus.h:3-13`). Por eso aquí solo se leen **decisiones y estructuras**, no se copia
-ni una línea. Lo que se anota es qué hace, no cómo lo escribe.
+ni una línea. Lo que se anota es qué hace, no cómo lo escribe. El `LICENSE` de la raíz es una copia
+de GPL-2 (la de `libmoog`) y no cambia nada: las cabeceras del Juno-6 son las que imponen el uso
+personal y no autorizan redistribuir.
 
 ### 13.2 Lo que confirma de lo nuestro
 
@@ -738,3 +740,14 @@ Nada en código. Se anota como **fuente estructural** en el roadmap (18.13) y no
 [A CONFIRMAR]: no hay una sola medida en todo el proyecto, son aproximaciones de 2000. Su valor es
 que confirma la forma del PWM (tres estados, mismo LFO, envolvente compartida, pulso que se abre
 desde el 50 %) y que deja claro que los números buenos del coro son los de KR-106, no los suyos.
+
+**A/B contra UltraMaster: descartado (13-nov-2026).** Se evaluó montar su motor como renderizador
+de referencia y comparar los mismos patches contra el nuestro. No se hace, por tres razones.
+(1) No resuelve nada de la lista: sus cinco bloques son aproximaciones declaradas —coro sobre 15 ms
+sin interpolar, LFO con potencia inventada, delay dependiente de fs, ADSR lineal, VCF de biquads—,
+así que una diferencia solo diría «no coincidimos con un modelo de 2000», que ya se sabe.
+(2) Su licencia prohíbe redistribuir: el arnés solo podría vivir fuera del repo, ni en el Gate 0 ni
+en CI, y cada quien tendría que montarlo. (3) Es una aplicación GTK-1 con salida OSS `/dev/dsp`
+(`libmoog/DSPOutput.C:34`), sin destino offline: sacar el DSP exige portar `libmoog`/`libgmoog` y
+sustituir su reloj. Coste alto y, sobre todo, medida falsa: comparar modelo contra modelo no es
+comparar contra un Juno. Lo que cerraría los [A CONFIRMAR] sigue siendo una hora con un 60/6 real.
