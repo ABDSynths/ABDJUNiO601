@@ -356,6 +356,7 @@ target_link_libraries(ABDSimpleJuno106
     PRIVATE
         ABDShared::LutDSP
         ABDShared::DspCore
+        ABDShared::SynthCore
         ABDShared::HardwareDrivers
         ABDSimpleJuno106_WebUI
         juce::juce_audio_utils
@@ -400,6 +401,7 @@ target_sources(JunoUnitTests PRIVATE
     Source/Core/Tests/DCBCorrectorTests.cpp
     Source/Core/Tests/SmartImportHtmlTests.cpp
     Source/Core/Tests/ModelRoutingTests.cpp
+    Source/Core/Tests/RenderFingerprintTests.cpp
     Source/Core/Tests/TapeEchoTests.cpp
     Source/Core/Tests/LfoTablesTests.cpp
     Source/Core/Tests/MidiLearnTests.cpp
@@ -427,6 +429,7 @@ target_sources(JunoUnitTests PRIVATE
 target_link_libraries(JunoUnitTests PRIVATE
     ABDShared::LutDSP
     ABDShared::DspCore
+    ABDShared::SynthCore
     ABDShared::HardwareDrivers
     juce::juce_audio_basics
     juce::juce_audio_processors
