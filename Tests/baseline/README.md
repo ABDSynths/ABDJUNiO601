@@ -75,6 +75,48 @@ Para comparar con el estado anterior a la Fase A: `0,init` era 0,02092340 /
   un 1 %; hoy da 2,2–7 %). Si el coro deja de actuar, falla esa aserción con el porcentaje medido,
   aunque no haya línea base con la que comparar.
 
+## Banco de fábrica del Juno-60 (`j60_patches_baseline.csv`)
+
+`Source/Core/Tests/RenderFingerprintTests.cpp` (clase `Juno60PatchBenchTests`) renderiza los **56
+patches de fábrica del Juno-60** que trae `Tests/fixtures/Juno60.csv`, nota C4 de 0,9 s por patch,
+solo en el modelo 60. Son los patches exportados por **junox-master** (`patches/Juno60.csv`, GPL-3):
+se copian como fixture, no se importan en el producto. El modelo es solo el 60 porque los patches
+son suyos; pasarlos por el 6/106 mediría esos modelos con material ajeno.
+
+Columnas: `number,name,rms,peak,zcr,centroid`. Tolerancias: las mismas del banco de escenarios
+(0,5 % RMS, 1 % pico, 2 % cruces y centroide).
+
+### Mapeo de los 27 campos
+
+Los deslizadores del CSV van 0–10; el motor los consume normalizados 0–1 (÷10). Lo que no es
+trivial:
+
+| CSV | campo del motor | conversión y motivo |
+|---|---|---|
+| `Range` N/D/U | `dcoRange` | 0 = 16′ (`D`), 1 = 8′ (`N`), 2 = 4′ (`U`): la numeración del motor |
+| `LFO Trigger` A/M | argumento `lfoTrig` de `JunoEngine::process` | no es parámetro: `M` se pasa como manual en cada bloque |
+| `DCO Lfo Mod` L/M/E | `pwmMode` | 0/1/2, el mismo orden del panel |
+| `DCO Sub Enabled` + `DCO Sub` | `subOscLevel` | el motor tiene un solo nivel: `habilitado ? Sub/10 : 0` |
+| `HPF` 0–3 | `hpfFreq` | el CSV ya viene en pasos 0–3; se redondea y se acota |
+| `VCF Dir` N/I | `vcfPolarity` | N → 0, I → 1 |
+| `VCA Dir` E/G | `vcaMode` | 0 = envolvente, 1 = gate (`JunoVoice.cpp:522`) |
+| `VCA Value` −3…+5 | `vcaLevel` | bipolar alrededor del centro: `0,5 + v/10`, acotado 0–1 |
+| `ENV A/D/S/R` 0–10 | `attack`/`decay`/`sustain`/`release` | ÷10 **sin pasar por segundos**: el motor recibe el deslizador (`setAttackRaw`) |
+| `Chorus` 0/1/2 | `chorusMode` | misma numeración que `ChorusBBD::Mode` (Off/I/II) |
+| `Name` | etiqueta de la fila | — |
+
+El resto es ÷10 directo: `LFO Rate`, `LFO Delay`, `DCO Lfo`, `DCO PWM`, `DCO Noise`, `VCF Freq`,
+`VCF Res`, `VCF Env`, `VCF LFO`, `VCF Key`. `DCO Pulse` y `DCO Saw` son booleanos (`≠ 0`).
+
+El test comprueba el mapeo en dos sitios: con la fila real 11 (`Strings 1`) campo a campo, y con
+una fila sintética que ejercita las letras contrarias (`U`, `E`, `I`, `G`). Además exige que los 56
+patches suenen distintos entre sí (hoy 56/56, por `zcr` y centroide), que ninguno sea mudo ni
+desborde: si un campo deja de leerse, la huella de ese patch se cae de la línea base; si dos campos
+se confunden, se mueven varias filas a la vez.
+
+Se regenera igual que la otra: ejecutar desde la raíz y copiar las líneas `J60PATCH,` **sin el
+prefijo** (con la cabecera `number,name,rms,peak,zcr,centroid`).
+
 ## En qué builds se ejecuta
 
 El banco compara los tres modelos en cualquier directorio de build. No es un descuido:
@@ -84,4 +126,5 @@ directorio sea `build_j106`, `build_j60` o `build_j6`.
 
 Comprobado el 2026-11-13, y repetido tras el cierre del coro (con las 18 huellas re-grabadas): los
 tres builds compilan el plugin y comparten el mismo resultado, **18 filas comparadas, 0 fallos,
-`RUN_EXIT=0` en `build_j106`, `build_j60` y `build_j6`**.
+`RUN_EXIT=0` en `build_j106`, `build_j60` y `build_j6`**. El banco de patches del 60 se añadió y
+verificó en los tres directorios con el mismo resultado: **18 + 56 filas comparadas, 0 fallos**.

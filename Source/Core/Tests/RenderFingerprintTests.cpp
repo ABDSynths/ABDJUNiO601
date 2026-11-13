@@ -15,14 +15,20 @@
  * espectral. La huella se compara contra `Tests/baseline/render_baseline.csv`
  * cuando ese fichero existe.
  *
+ * Juno60PatchBenchTests — el mismo rig, aplicado a los 56 patches de fabrica
+ * del Juno-60 (`Tests/fixtures/Juno60.csv`, export de junox-master). Mide el
+ * motor con material real en vez de con seis escenarios elegidos a mano, y
+ * sirve para detectar que un cambio de fidelidad no mueve patches que no le
+ * tocan. Linea base: `Tests/baseline/j60_patches_baseline.csv`.
+ *
  * Para que sirve: cualquier fase del Sprint 18 (PWM, sub del Juno-6, LFO,
  * profundidad del vibrato, presets...) tiene que mover SOLO las filas que le
  * tocan. Sin esta red, "suena igual" se decide de oido.
  *
- * Como se regenera la linea base (solo cuando el cambio es el buscado):
+ * Como se regeneran las lineas base (solo cuando el cambio es el buscado):
  *   1) ejecutar JunoUnitTests desde la raiz del proyecto;
- *   2) copiar las lineas que empiezan por "BASELINE," a
- *      Tests/baseline/render_baseline.csv;
+ *   2) copiar las lineas "BASELINE," a Tests/baseline/render_baseline.csv y las
+ *      "J60PATCH," (sin el prefijo) a Tests/baseline/j60_patches_baseline.csv;
  *   3) volver a ejecutar: ahora compara y falla si algo se mueve.
  */
 
@@ -42,9 +48,10 @@ struct Fingerprint
 /** Motor completo sin JUCE audio: misma ruta que un bloque del plugin. */
 struct RenderRig
 {
-    static constexpr int kBlock         = 512;
-    static constexpr double kSampleRate = 48000.0;
-    static constexpr double kSeconds    = 1.5;
+    static constexpr int kBlock          = 512;
+    static constexpr double kSampleRate  = 48000.0;
+    static constexpr double kSeconds     = 1.5;
+    static constexpr double kPatchSecond = 0.9; // banco de patches: mas corto, 56 tiradas
 
     JunoEngine engine;
     SynthParams params;
@@ -96,7 +103,8 @@ struct RenderRig
         params.modelArp    = 2; // apagado: la huella mide el sintetizador, no el arp
     }
 
-    void render(std::vector<float>& out, int numSamples)
+    /** `lfoTrig` es el switch AUTO/MAN del 6/60 (pulsador momentaneo en el 106). */
+    void render(std::vector<float>& out, int numSamples, bool lfoTrig = false)
     {
         juce::AudioBuffer<float> buffer(2, kBlock);
         out.clear();
@@ -107,7 +115,7 @@ struct RenderRig
         {
             const int n = juce::jmin(kBlock, remaining);
             buffer.clear();
-            engine.process(params, buffer, n, false);
+            engine.process(params, buffer, n, lfoTrig);
 
             for (int i = 0; i < n; ++i)
                 out.push_back(0.5f * (buffer.getSample(0, i) + buffer.getSample(1, i)));
@@ -117,7 +125,8 @@ struct RenderRig
     }
 };
 
-Fingerprint measure(const std::vector<float>& x)
+/** `seconds` es la duracion real de `x`: el zcr se normaliza por tiempo. */
+Fingerprint measure(const std::vector<float>& x, double seconds)
 {
     Fingerprint f;
     if (x.empty()) return f;
@@ -153,7 +162,7 @@ Fingerprint measure(const std::vector<float>& x)
         f.rmsThird[t] = std::sqrt(accThird[t] / (double)juce::jmax(1, cnt));
     }
 
-    f.zcr      = (double)zc / RenderRig::kSeconds;
+    f.zcr      = (double)zc / juce::jmax(1.0e-9, seconds);
     f.centroid = 0.0;
 
     // Centroide aproximado con 8 sondas Goertzel logaritmicas: barato,
@@ -246,6 +255,191 @@ juce::File baselineFile()
         .getChildFile("render_baseline.csv");
 }
 
+juce::File j60PatchBaselineFile()
+{
+    return juce::File::getCurrentWorkingDirectory()
+        .getChildFile("Tests")
+        .getChildFile("baseline")
+        .getChildFile("j60_patches_baseline.csv");
+}
+
+juce::File j60PatchCsvFile()
+{
+    return juce::File::getCurrentWorkingDirectory()
+        .getChildFile("Tests")
+        .getChildFile("fixtures")
+        .getChildFile("Juno60.csv");
+}
+
+/**
+ * Indices del CSV de junox-master (`patches/Juno60.csv`). Se leen por posicion
+ * porque el fichero lo genera otro proyecto; la cabecera se valida una vez.
+ */
+enum J60Col
+{
+    cNumber = 0,
+    cName,
+    cRange,
+    cLfoRate,
+    cLfoDelay,
+    cLfoTrigger,
+    cDcoLfo,
+    cDcoPwm,
+    cPwmMod,
+    cPulse,
+    cSaw,
+    cSubEnabled,
+    cSub,
+    cNoise,
+    cHpf,
+    cVcfFreq,
+    cVcfRes,
+    cVcfDir,
+    cVcfEnv,
+    cVcfLfo,
+    cVcfKey,
+    cVcaDir,
+    cVcaValue,
+    cEnvA,
+    cEnvD,
+    cEnvS,
+    cEnvR,
+    cChorus,
+    cColumnCount
+};
+
+/** Los deslizadores del CSV van 0..10; el motor los consume normalizados 0..1. */
+float slider10(const juce::String& s)
+{
+    return juce::jlimit(0.0f, 1.0f, s.getFloatValue() / 10.0f);
+}
+
+/**
+ * Mapeo 27 campos -> SynthParams. Las decisiones, con su motivo:
+ *
+ *  - Range N/D/U: el CSV guarda la posicion del switch del panel; el motor usa
+ *    0=16', 1=8', 2=4' (octava abajo = 'D').
+ *  - LFO Trigger A/M: no es un parametro, es el argumento `lfoTrig` de
+ *    JunoEngine::process. El banco lo devuelve aparte y el test lo pasa.
+ *  - DCO Lfo Mod L/M/E: nuestro pwmMode ya usa el orden del panel 0/1/2.
+ *  - DCO Sub: el CSV separa interruptor (Enabled) y nivel (Sub); el motor tiene
+ *    un solo `subOscLevel`, asi que el nivel manda y el interruptor lo anula.
+ *  - HPF: el CSV ya viene en pasos 0..3, que es justo `hpfFreq` (el hpfFreqFine
+ *    solo existe para el potenciometro continuo del Juno-6, no aplica al 60).
+ *  - VCF Dir N/I: N normal, I invertida -> vcfPolarity 0/1.
+ *  - VCA Dir E/G -> vcaMode 0=envolvente, 1=gate (JunoVoice.cpp:522).
+ *  - VCA Value: bipolar alrededor del centro (-3..+5); junox suma 0,5 para
+ *    dejarlo en 0..1, que es el rango de vcaLevel.
+ *  - ENV A/D/S/R: el motor recibe el deslizador normalizado, no segundos
+ *    (JunoVoice pasa `attack` a setAttackRaw): mapeo 1:1.
+ *  - Chorus 0/1/2: misma numeracion que ChorusBBD::Mode (Off/I/II).
+ */
+void applyJ60Patch(SynthParams& p, const juce::StringArray& c)
+{
+    const juce::String range = c[cRange].trim().toUpperCase();
+    p.dcoRange               = (range == "D") ? 0 : (range == "U" ? 2 : 1);
+
+    p.lfoRate  = slider10(c[cLfoRate]);
+    p.lfoDelay = slider10(c[cLfoDelay]);
+
+    p.lfoToDCO  = slider10(c[cDcoLfo]);
+    p.pwmAmount = slider10(c[cDcoPwm]);
+
+    const juce::String pwmMod = c[cPwmMod].trim().toUpperCase();
+    p.pwmMode                 = (pwmMod == "M") ? 1 : ((pwmMod == "E") ? 2 : 0);
+
+    p.pulseOn = c[cPulse].getIntValue() != 0;
+    p.sawOn   = c[cSaw].getIntValue() != 0;
+
+    p.subOscLevel = (c[cSubEnabled].getIntValue() != 0) ? slider10(c[cSub]) : 0.0f;
+    p.noiseLevel  = slider10(c[cNoise]);
+
+    p.hpfFreq = juce::jlimit(0, 3, juce::roundToInt(c[cHpf].getFloatValue()));
+
+    p.vcfFreq      = slider10(c[cVcfFreq]);
+    p.resonance    = slider10(c[cVcfRes]);
+    p.vcfPolarity  = (c[cVcfDir].trim().toUpperCase() == "I") ? 1 : 0;
+    p.envAmount    = slider10(c[cVcfEnv]);
+    p.lfoToVCF     = slider10(c[cVcfLfo]);
+    p.kybdTracking = slider10(c[cVcfKey]);
+
+    p.vcaMode  = (c[cVcaDir].trim().toUpperCase() == "G") ? 1 : 0;
+    p.vcaLevel = juce::jlimit(0.0f, 1.0f, 0.5f + c[cVcaValue].getFloatValue() / 10.0f);
+
+    p.attack  = slider10(c[cEnvA]);
+    p.decay   = slider10(c[cEnvD]);
+    p.sustain = slider10(c[cEnvS]);
+    p.release = slider10(c[cEnvR]);
+
+    p.chorusMode = juce::jlimit(0, 3, c[cChorus].getIntValue());
+}
+
+/** Las filas del CSV sin cabecera, ya troceadas. `error` queda vacio si va bien. */
+std::vector<juce::StringArray> loadJ60PatchRows(juce::String& error)
+{
+    std::vector<juce::StringArray> rows;
+    const auto file = j60PatchCsvFile();
+
+    if (!file.existsAsFile())
+    {
+        error = "no existe " + file.getFullPathName();
+        return rows;
+    }
+
+    juce::StringArray lines;
+    file.readLines(lines);
+
+    if (lines.size() < 2)
+    {
+        error = "CSV vacio";
+        return rows;
+    }
+
+    const juce::StringArray headers = juce::StringArray::fromTokens(lines[0], ",", "\"");
+    if (headers.size() < cColumnCount || headers[cName].trim() != "Name" || headers[cChorus].trim() != "Chorus")
+    {
+        error = "cabecera inesperada: " + lines[0];
+        return rows;
+    }
+
+    for (int i = 1; i < lines.size(); ++i)
+    {
+        if (lines[i].trim().isEmpty()) continue;
+
+        juce::StringArray cells = juce::StringArray::fromTokens(lines[i], ",", "\"");
+        if (cells.size() < cColumnCount || cells[cNumber].trim().isEmpty()) continue;
+
+        rows.push_back(cells);
+    }
+
+    return rows;
+}
+
+/** Columna `col` de la fila cuyas primeras `keyCells` celdas forman `key`. */
+double csvCell(const juce::String& text, const juce::String& key, int keyCells, int col)
+{
+    juce::StringArray lines;
+    lines.addLines(text);
+
+    for (auto& line : lines)
+    {
+        juce::StringArray cells;
+        cells.addTokens(line.trim(), ",", "");
+        // Acepta tanto la linea cruda del log ("BASELINE,modelo,...") como la
+        // fila ya recortada en el CSV ("modelo,...").
+        const int off = (cells.size() > 0 && cells[0].trim() == "BASELINE") ? 1 : 0;
+        if (cells.size() < off + keyCells || cells.size() <= col + off) continue;
+
+        juce::String rowKey;
+        for (int i = 0; i < keyCells; ++i)
+            rowKey += (i == 0 ? juce::String() : juce::String(",")) + cells[off + i].trim();
+
+        if (rowKey != key) continue;
+        return cells[col + off].getDoubleValue();
+    }
+    return 0.0;
+}
+
 } // namespace
 
 class RenderFingerprintTests : public juce::UnitTest
@@ -293,7 +487,7 @@ public:
                 std::vector<float> audio;
                 rig.render(audio, numSamples);
 
-                const Fingerprint f = measure(audio);
+                const Fingerprint f = measure(audio, RenderRig::kSeconds);
 
                 const juce::String scenarioName = kScenarios[s].name;
                 if (scenarioName == "init")
@@ -317,11 +511,11 @@ public:
 
                 if (!haveBaseline) continue;
 
-                const double expRms  = readColumn(text, key, 2);
-                const double expPeak = readColumn(text, key, 6);
-                const double expImp  = readColumn(text, key, 7);
-                const double expZcr  = readColumn(text, key, 8);
-                const double expCen  = readColumn(text, key, 9);
+                const double expRms  = csvCell(text, key, 2, 2);
+                const double expPeak = csvCell(text, key, 2, 6);
+                const double expImp  = csvCell(text, key, 2, 7);
+                const double expZcr  = csvCell(text, key, 2, 8);
+                const double expCen  = csvCell(text, key, 2, 9);
 
                 if (expRms <= 0.0)
                 {
@@ -371,26 +565,6 @@ public:
     }
 
 private:
-    /** Columna `col` de la fila cuya clave es `key` dentro del CSV. */
-    static double readColumn(const juce::String& text, const juce::String& key, int col)
-    {
-        juce::StringArray lines;
-        lines.addLines(text);
-
-        for (auto& line : lines)
-        {
-            juce::StringArray cells;
-            cells.addTokens(line.trim(), ",", "");
-            // Acepta tanto la linea cruda del log ("BASELINE,modelo,...")
-            // como la fila ya recortada en el CSV ("modelo,...").
-            const int off = (cells.size() > 0 && cells[0].trim() == "BASELINE") ? 1 : 0;
-            if (cells.size() <= col + off || cells.size() < off + 2) continue;
-            if ((cells[off].trim() + "," + cells[off + 1].trim()) != key) continue;
-            return cells[col + off].getDoubleValue();
-        }
-        return 0.0;
-    }
-
     void ctestLog(bool haveBaseline, int checked)
     {
         logMessage(haveBaseline
@@ -400,3 +574,187 @@ private:
 };
 
 static RenderFingerprintTests renderFingerprintTestsInstance;
+
+/**
+ * Banco de fabrica del Juno-60 (56 patches de junox-master).
+ *
+ * Se renderiza solo en el modelo 60: los patches son del 60, y pasarlos por el
+ * 6/106 mediria esos modelos con material que no es suyo (el 106 tiene sus
+ * propios 128). Lo que se protege aqui es el mapeo de los 27 campos y que el
+ * motor responda a ellos: si un campo se deja de leer, su patch se cae de la
+ * linea base; si dos campos se confunden, se mueven varias filas.
+ */
+class Juno60PatchBenchTests : public juce::UnitTest
+{
+public:
+    Juno60PatchBenchTests()
+        : juce::UnitTest("Juno60PatchBench", "Integration") {}
+
+    void runTest() override
+    {
+        beginTest("mapeo de los 27 campos");
+
+        // Fila 11 del CSV (Strings 1), copiada tal cual: el mapeo se comprueba
+        // con un patch real, no con uno inventado.
+        {
+            juce::StringArray row;
+            row.addTokens("11,Strings 1,N,6,0,A,0,0,L,0,1,0,0,0,0,7,0,N,0,0,10,E,0,4,0,10,4.5,1", ",", "\"");
+
+            RenderRig rig;
+            rig.setModel(1);
+            applyJ60Patch(rig.params, row);
+
+            const SynthParams& p = rig.params;
+            expectEquals(p.dcoRange, 1, "Range N -> 8'");
+            expectWithinAbsoluteError(p.lfoRate, 0.6f, 1.0e-6f, "LFO Rate 6 -> 0,6");
+            expectWithinAbsoluteError(p.lfoDelay, 0.0f, 1.0e-6f, "LFO Delay 0");
+            expectWithinAbsoluteError(p.lfoToDCO, 0.0f, 1.0e-6f, "DCO Lfo 0");
+            expectWithinAbsoluteError(p.pwmAmount, 0.0f, 1.0e-6f, "DCO PWM 0");
+            expectEquals(p.pwmMode, 0, "DCO Lfo Mod L -> LFO");
+            expect(!p.pulseOn && p.sawOn, "Pulse 0 / Saw 1");
+            expectWithinAbsoluteError(p.subOscLevel, 0.0f, 1.0e-6f, "Sub deshabilitado");
+            expectWithinAbsoluteError(p.noiseLevel, 0.0f, 1.0e-6f, "Noise 0");
+            expectEquals(p.hpfFreq, 0, "HPF 0");
+            expectWithinAbsoluteError(p.vcfFreq, 0.7f, 1.0e-6f, "VCF Freq 7");
+            expectWithinAbsoluteError(p.resonance, 0.0f, 1.0e-6f, "VCF Res 0");
+            expectEquals(p.vcfPolarity, 0, "VCF Dir N -> normal");
+            expectWithinAbsoluteError(p.envAmount, 0.0f, 1.0e-6f, "VCF Env 0");
+            expectWithinAbsoluteError(p.lfoToVCF, 0.0f, 1.0e-6f, "VCF LFO 0");
+            expectWithinAbsoluteError(p.kybdTracking, 1.0f, 1.0e-6f, "VCF Key 10");
+            expectEquals(p.vcaMode, 0, "VCA Dir E -> envolvente");
+            expectWithinAbsoluteError(p.vcaLevel, 0.5f, 1.0e-6f, "VCA Value 0 -> 0,5");
+            expectWithinAbsoluteError(p.attack, 0.4f, 1.0e-6f, "ENV Attack 4");
+            expectWithinAbsoluteError(p.decay, 0.0f, 1.0e-6f, "ENV Decay 0");
+            expectWithinAbsoluteError(p.sustain, 1.0f, 1.0e-6f, "ENV Sustain 10");
+            expectWithinAbsoluteError(p.release, 0.45f, 1.0e-6f, "ENV Release 4,5");
+            expectEquals(p.chorusMode, 1, "Chorus 1 -> modo I");
+            expect(row[cLfoTrigger].trim() == "A", "LFO Trigger A -> automatico");
+        }
+
+        // Y una fila sintetica que ejercita las letras contrarias.
+        {
+            juce::StringArray row;
+            row.addTokens("99,Letras,U,5,2,M,3,4,E,1,0,1,8,2,2,6,7,I,5,4,3,G,2,1,3,5,6,2", ",", "\"");
+
+            RenderRig rig;
+            rig.setModel(1);
+            applyJ60Patch(rig.params, row);
+
+            const SynthParams& p = rig.params;
+            expectEquals(p.dcoRange, 2, "Range U -> 4'");
+            expectEquals(p.pwmMode, 2, "DCO Lfo Mod E -> ENV");
+            expect(!p.sawOn, "Saw 0");
+            expectWithinAbsoluteError(p.subOscLevel, 0.8f, 1.0e-6f, "Sub habilitado al 8");
+            expectWithinAbsoluteError(p.noiseLevel, 0.2f, 1.0e-6f, "Noise 2");
+            expectEquals(p.hpfFreq, 2, "HPF 2");
+            expectEquals(p.vcfPolarity, 1, "VCF Dir I -> invertida");
+            expectEquals(p.vcaMode, 1, "VCA Dir G -> gate");
+            expectWithinAbsoluteError(p.vcaLevel, 0.7f, 1.0e-6f, "VCA Value 2 -> 0,7");
+            expectEquals(p.chorusMode, 2, "Chorus 2 -> modo II");
+            expect(row[cLfoTrigger].trim() == "M", "LFO Trigger M -> manual");
+        }
+
+        beginTest("banco completo contra la linea base");
+
+        juce::String loadError;
+        const auto rows = loadJ60PatchRows(loadError);
+        if (rows.empty())
+        {
+            expect(false, "no se pudo cargar el banco: " + loadError);
+            return;
+        }
+
+        expectEquals((int)rows.size(), 56, "el banco trae 56 patches");
+
+        const auto baseline     = j60PatchBaselineFile();
+        const bool haveBaseline = baseline.existsAsFile();
+        logMessage(haveBaseline ? "Linea base: " + baseline.getFullPathName()
+                                : "Sin linea base (se imprime J60PATCH,... para crearla)");
+
+        const juce::String text = haveBaseline ? baseline.loadFileAsString() : juce::String();
+
+        const int numSamples = (int)(RenderRig::kSampleRate * RenderRig::kPatchSecond);
+        int checked          = 0;
+        int silent           = 0;
+        int clipped          = 0;
+
+        juce::StringArray distinctPrints;
+
+        for (const auto& row : rows)
+        {
+            const int number        = row[cNumber].getIntValue();
+            const juce::String name = row[cName].trim();
+
+            RenderRig rig;
+            rig.setModel(1);
+            applyJ60Patch(rig.params, row);
+
+            // AUTO/MAN es un argumento del motor, no un campo de SynthParams.
+            const bool lfoManual = row[cLfoTrigger].trim().toUpperCase() == "M";
+
+            rig.engine.noteOn(1, 60, 0.8f);
+
+            std::vector<float> audio;
+            rig.render(audio, numSamples, lfoManual);
+
+            const Fingerprint f    = measure(audio, RenderRig::kPatchSecond);
+            const juce::String key = juce::String(number) + "," + name;
+
+            logMessage("J60PATCH," + key + "," + juce::String(f.rms, 8) + "," + juce::String(f.peak, 8) + "," + juce::String(f.zcr, 3) + "," + juce::String(f.centroid, 3));
+
+            if (!(std::isfinite(f.rms) && f.rms > 0.0)) ++silent;
+            if (!(f.peak < 1.2)) ++clipped;
+
+            expect(std::isfinite(f.rms) && f.rms > 0.0, key + ": RMS finito y audible");
+            expect(f.peak < 1.2, key + ": sin desbordar (pico < 1.2 con -12 dB)");
+            expect(std::isfinite(f.centroid) && f.centroid > 0.0, key + ": centroide valido");
+
+            // Sin el numero: la huella tiene que ser distinta por si misma.
+            distinctPrints.add(juce::String(f.zcr, 2) + "/" + juce::String(f.centroid, 2));
+
+            if (haveBaseline)
+            {
+                const double expRms  = csvCell(text, juce::String(number), 1, 2);
+                const double expPeak = csvCell(text, juce::String(number), 1, 3);
+                const double expZcr  = csvCell(text, juce::String(number), 1, 4);
+                const double expCen  = csvCell(text, juce::String(number), 1, 5);
+
+                if (expRms <= 0.0)
+                {
+                    expect(false, key + ": falta en la linea base");
+                    continue;
+                }
+
+                expectWithinAbsoluteError(f.rms, expRms, expRms * 0.005,
+                                          key + ": RMS estable al 0,5 %");
+                expectWithinAbsoluteError(f.peak, expPeak,
+                                          juce::jmax(0.001, expPeak * 0.01),
+                                          key + ": pico estable al 1 %");
+                expectWithinAbsoluteError(f.zcr, expZcr,
+                                          juce::jmax(1.0, expZcr * 0.02),
+                                          key + ": cruces por cero estables al 2 %");
+                expectWithinAbsoluteError(f.centroid, expCen,
+                                          juce::jmax(1.0, expCen * 0.02),
+                                          key + ": centroide estable al 2 %");
+                ++checked;
+            }
+        }
+
+        // Un mapeo roto (p. ej. leer siempre la misma columna) dejaria huellas
+        // repetidas: se exige que casi todos los patches suenen distintos.
+        juce::StringArray unique;
+        for (const auto& d : distinctPrints)
+            if (!unique.contains(d)) unique.add(d);
+
+        logMessage("Huellas distintas: " + juce::String(unique.size()) + "/" + juce::String(rows.size()));
+        expect(unique.size() >= 45, "al menos 45 de 56 patches suenan distintos");
+        expectEquals(silent, 0, "ningun patch mudo");
+        expectEquals(clipped, 0, "ningun patch desborda");
+
+        logMessage(haveBaseline
+                       ? "Comparados " + juce::String(checked) + " patches contra la linea base"
+                       : "Linea base ausente: no se compara, solo se emite la huella");
+    }
+};
+
+static Juno60PatchBenchTests juno60PatchBenchTestsInstance;

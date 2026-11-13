@@ -681,4 +681,8 @@ Fuera del sprint, con las referencias que llegaron después:
   VCF, tope de ciclo 94 %). Sus números no valen como dato: coro 0,55/1,5/10 Hz sobre 15 ms, LFO
   `0,0625+20·s^2,5`, delay dependiente de la frecuencia de muestreo, ADSR lineal, VCF de biquads.
   Informe §13. No resuelve ningún [A CONFIRMAR].
-- **Banco de fábrica del 60 (56 patches)**: pendiente como fixture de render, no importado.
+- **Banco de fábrica del 60 (56 patches)**: montado como fixture de render (`Tests/fixtures/Juno60.csv`,
+  GPL-3 de junox-master) y añadido al Gate 0 con línea base propia (`Tests/baseline/j60_patches_baseline.csv`).
+  El mapeo de los 27 campos está decidido campo a campo en `Tests/baseline/README.md`; no se importa en el
+  producto. Sólo modelo 60: los patches son suyos. La guarda es doble: cada patch contra su huella y que
+  los 56 suenen distintos (hoy 56/56 por `zcr` y centroide).
