@@ -174,12 +174,23 @@ This roadmap outlines the evolution of the OMEGA synthesizer series, focusing on
 > Sirve como **oráculo** para cualquier constante, tabla o rama que este proyecto tome "del firmware".
 > Las ROMs son de Roland: uso local autorizado, nunca distribuidas ni enlazadas desde aquí.
 
-- [ ] **FW.1 — Auditar las tablas ya portadas** (LFO verificado, resto pendiente): `kDefaultLfoSpeedTbl[128]` y `kDefaultLfoRampTbl[8]` ya
-  se han contrastado byte a byte contra la ROM del maestro (ic37 `0x0C60` y `0x0B30`) y coinciden
-  128/128 y 8/8. Repetir la comprobación para el resto de tablas derivadas del firmware (curvas de
-  VCF/VCA, `kVcfPhaseTable`/`kVcaPhaseTable`, tablas de ADSR) y anotar el resultado.
-  Las dos tablas del LFO ya viven en `Source/Core/LfoTables.{h,cpp}` con dirección de origen y
-  un test que las fija (`Source/Core/Tests/LfoTablesTests.cpp`); el resto sigue pendiente.
+- [x] **FW.1 — Auditar las tablas derivadas del firmware.** Cerrado contra la **imagen binaria**
+  (`ABDJuno6ROMRE/juno106/v2 b_2.ic37`, 8 KiB), sin pasar por el desensamblado:
+  - `kDefaultLfoSpeedTbl[128]` (`0x0C60`) → **128/128 idénticas**; `kDefaultLfoRampTbl[8]` (`0x0B30`)
+    → **8/8 idénticas**. Las dos siguen en `Source/Core/LfoTables.{h,cpp}` con su test
+    (`Source/Core/Tests/LfoTablesTests.cpp`).
+  - **Hallazgo nuevo:** la tabla de decay/release que `JunoADSR.cpp` *genera*
+    (`GenerateDecRelTable`, 128 entradas) es **la tabla de la ROM en `0x0D60`, entrada a entrada**
+    (128/128). No tenía procedencia anotada; ahora la lleva en el fichero, porque un cambio de
+    segmento la rompería en silencio.
+  - **No hay más tablas del firmware portadas.** Este punto nombraba
+    `kVcfPhaseTable`/`kVcaPhaseTable`: **esos nombres no existen en este proyecto** (el VCF y el VCA
+    se calculan, no se tabulan) y no hay tablas de ADSR aparte de la de arriba. El ataque del 106 es
+    una forma cerrada (`AttackIncFromSlider`), coherente con la serie de `0x0B60` (16 384 dividido
+    por 1, 2, 4, 6, 8, 10, 12 y 14) pero no una copia byte a byte.
+  - **Tablas de la ROM sin portar**, anotadas con su dirección por si algún día se busca fidelidad
+    exacta: `0x0A00` (16 u16 descendentes), `0x0A80` (rampa de bytes `00 00 00 01 02…`),
+    `0x0B50` y `0x0B56` (máscaras) y `0x0E60` (128 u16, sin uso en el motor actual).
 - [x] **FW.2 — Estado intermedio del LFO en `$FF4B`**: la ROM carga el coeficiente de velocidad con
   `LXIHL,0x0C60` + `LXIDE,0xFF4B` + `LDEAX(HL+A)` + `STEAX(DE)` (rutina en `0x019B`, con el índice ya
   duplicado por `SLLA`). Decidir si el modelo debe exponer ese estado o basta el coeficiente final.

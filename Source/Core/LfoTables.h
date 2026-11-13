@@ -8,7 +8,8 @@
  *
  * Both tables are transcribed byte for byte from the master CPU ROM
  * (ABDJuno6ROMRE, "v2 b_2.ic37", uPD7811G) and re-verified 128/128 and 8/8
- * against ABDJuno6ROMRE/disasm/juno106_B_ic37_v2_ghidra.asm (FW.1).
+ * against the raw ROM image itself and against
+ * ABDJuno6ROMRE/disasm/juno106_B_ic37_v2_ghidra.asm (FW.1).
  *
  * CalibrationSettings may replace either table at runtime from a CSV; when it
  * does not, both the calibration accessors and JunoLFO read from here.

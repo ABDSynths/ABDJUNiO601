@@ -31,6 +31,11 @@ void JunoADSR::setMode(ADSRMode newMode)
     mode = newMode;
 }
 
+// FW.1 (Sprint 17) — provenance: this 128-entry table is not arbitrary. It reproduces the
+// master ROM (ic37) table at 0x0D60 (128 x uint16 little-endian) exactly, 128/128 entries,
+// verified against the raw image "v2 b_2.ic37". It is generated instead of copied because the
+// ROM itself stores it as one 0x1000 seed plus seven piecewise segments; those seven counts
+// and steps are the ROM's own shape, so keep them in sync with 0x0D60 if anything changes.
 static constexpr std::array<uint16_t, 128> GenerateDecRelTable()
 {
     constexpr int kCounts[]     = {4, 1, 10, 28, 22, 58, 4};
