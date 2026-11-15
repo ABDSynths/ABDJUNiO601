@@ -35,7 +35,14 @@ window.onJuceEvent = (name, data) => {
 };
 
 function getBackend() {
-    return window.juceBackend || (window.__JUCE__ && window.__JUCE__.backend) || window.__juce__ || (window.juce && typeof window.juce.addEventListener === 'function' ? window.juce : null);
+    // El WebView nativo SIEMPRE debe usar el bridge de JUCE. El shim
+    // wasm-backend.js se carga tambien en el standalone/VST3, pero su
+    // window.juceBackend es solo para el navegador; si se elige primero, la UI
+    // queda como Super Six y no recibe el targetModel real del plugin.
+    if (window.__JUCE__ && window.__JUCE__.backend) return window.__JUCE__.backend;
+    if (window.juce && typeof window.juce.addEventListener === 'function') return window.juce;
+    if (window.__juce__) return window.__juce__;
+    return window.juceBackend || null;
 }
 
 function callNative(name, ...args) {
@@ -152,6 +159,16 @@ function updateLCD(text, isTemporary) {
 // DOM READY - INIT
 // =============================
 function initApp() {
+    // JUCE entrega algunos valores de inicializacion como arrays de un elemento
+    // (por ejemplo targetModel: [1]). Normalizarlos evita que la UI compare un
+    // array con un numero y no aplique la visibilidad del modelo.
+    const unwrapInitValue = (value) => Array.isArray(value) ? value[0] : value;
+    const MODEL = Object.freeze({ SUPER_SIX: 0, J106: 1, J60: 2, J6: 3 });
+    const normalizeModelId = (value) => {
+        const n = Number(unwrapInitValue(value));
+        return Number.isFinite(n) ? n : MODEL.SUPER_SIX;
+    };
+
     listenEvent("onParameterChanged", (data) => syncUI(data.id, data.value));
     listenEvent("parameterSetUpdate", (data) => {
         if (data) {
@@ -238,31 +255,34 @@ function initApp() {
     const initData = window.__JUCE__ ? window.__JUCE__.initialisationData : 
                     (backend ? (backend.initialisationData || (typeof backend.getInitialisationData === 'function' ? backend.getInitialisationData() : null)) : null);
 
-    let currentTargetModel = 0;
+    let currentTargetModel = MODEL.SUPER_SIX;
     let currentProductName = "ABD JUNiO 601";
     if (initData) {
-        if (initData.productName) currentProductName = initData.productName;
-        if (initData.targetModel !== undefined) currentTargetModel = initData.targetModel;
+        if (initData.productName) currentProductName = unwrapInitValue(initData.productName);
+        if (initData.targetModel !== undefined) currentTargetModel = normalizeModelId(initData.targetModel);
     }
 
     function getModelSpecLabel(model) {
         const labels = {
-            0: 'SUPER SIX HYBRID',
-            1: 'JUNO-106',
-            2: 'JUNO-60',
-            3: 'JUNO-6'
+            [MODEL.SUPER_SIX]: 'SUPER SIX HYBRID',
+            [MODEL.J106]: 'JUNO-106',
+            [MODEL.J60]: 'JUNO-60',
+            [MODEL.J6]: 'JUNO-6'
         };
-        return labels[model] || 'SUPER SIX HYBRID';
+        return labels[model] || labels[MODEL.SUPER_SIX];
     }
     
     function updateModelVisibility(model) {
+        model = normalizeModelId(model);
         // model: 0=SuperSix, 1=J106, 2=J60, 3=J6
         // Note: These are JUNO_TARGET_MODEL values, different from SynthParams.h
         // routing values (where 0=J6, 1=J60, 2=J106).
-        const isSuperSix = (model === 0);
-        const isJ106 = (model === 1);
-        const isJ60 = (model === 2);
-        const isJ6 = (model === 3);
+        const isSuperSix = (model === MODEL.SUPER_SIX);
+        const isJ106 = (model === MODEL.J106);
+        const isJ60 = (model === MODEL.J60);
+        const isJ6 = (model === MODEL.J6);
+        const isClassic = isJ60 || isJ6;
+        const hasChorus = isSuperSix || isJ106;
         
         // Update model spec label in top bar
         const specEl = document.getElementById('active-model-spec');
@@ -273,43 +293,71 @@ function initApp() {
         // The C++ engine (applyChorus, JunoDCO::getNextSample, etc.) already
         // handles model-specific behavior via GET_MODEL_* macros.
         
-        // DCO section: J6 has no sub-oscillator or PWM
+        // DCO section: los cuatro modelos tienen LFO/PWM y sub/noise; el Juno-6
+        // tambien (ficha: Sub Oscillator Level y PWM Mode ENV/MANUAL/LFO).
         const dcoLfoPwm = document.getElementById('dco-lfo-pwm');
         const dcoMix = document.getElementById('dco-mix');
-        if (dcoLfoPwm) dcoLfoPwm.classList.toggle('hidden', isJ6);
-        if (dcoMix) dcoMix.classList.toggle('hidden', isJ6);
+        if (dcoLfoPwm) dcoLfoPwm.classList.remove('hidden');
+        if (dcoMix) dcoMix.classList.remove('hidden');
 
-        // CHORUS section: Only J106 has hardware chorus
-        // Show in SuperSix and J106; hide in J60 and J6
+        // PWM MODE: el 106 solo tiene LFO/MAN (ficha de Roland); el 6 y el 60
+        // conservan las tres paradas ENV/MANUAL/LFO. El JS del interruptor lee
+        // data-pwm-stops, y aqui se retira ENV y se corrige un valor heredado
+        // del 60/6 para que no quede una parada invalida en el motor.
+        const pwmSwitch = document.querySelector('.sw-unit[data-param="pwmMode"]');
+        if (pwmSwitch) {
+            pwmSwitch.setAttribute('data-pwm-stops', isJ106 ? '2' : '3');
+            const envLabel = pwmSwitch.querySelector('.sw-lbl.env');
+            if (envLabel) envLabel.classList.toggle('hidden', isJ106);
+
+            const cachedPwmMode = unwrapInitValue(paramValuesCache['pwmMode']);
+            const pwmMode = (cachedPwmMode !== undefined)
+                ? ((isJ106 && cachedPwmMode > 0.75) ? 0.5 : cachedPwmMode)
+                : 0.0;
+            if (cachedPwmMode !== undefined && pwmMode !== cachedPwmMode) {
+                paramValuesCache['pwmMode'] = pwmMode;
+                if (typeof juce !== 'undefined' && juce.setParameter) {
+                    juce.setParameter('pwmMode', pwmMode);
+                }
+            }
+            // Inicializa el interruptor ya en el arranque, antes de que llegue
+            // el primer parameterChanged. Si el patch cambia, el evento
+            // posterior vuelve a llamar a syncUI con el valor real.
+            if (typeof syncUI === 'function') {
+                syncUI('pwmMode', pwmMode);
+            }
+        }
+
+        // CHORUS section: visible en Super Six y J106.
         const chorusSection = document.getElementById('chorus');
-        if (chorusSection) chorusSection.classList.toggle('hidden', !isJ106 && !isSuperSix);
+        if (chorusSection) chorusSection.classList.toggle('hidden', !hasChorus);
         
-        // VCF Polarity: Only J106 has POS/NEG switch; hide for J60 and J6
-        // Also hide the parent .ctrl-group.center wrapper to prevent empty space in flex layout
+        // VCF Polarity: se oculta en J60/J6 por la configuracion de UI actual.
+        // Tambien se oculta el wrapper .ctrl-group.center para no dejar hueco.
         const vcfPolarity = document.getElementById('vcf-polarity');
         if (vcfPolarity) {
-            vcfPolarity.classList.toggle('hidden', isJ60 || isJ6);
+            vcfPolarity.classList.toggle('hidden', isClassic);
             const vcfCenterGroup = vcfPolarity.closest('.ctrl-group.center');
-            if (vcfCenterGroup) vcfCenterGroup.classList.toggle('hidden', isJ60 || isJ6);
+            if (vcfCenterGroup) vcfCenterGroup.classList.toggle('hidden', isClassic);
         }
         
-        // VCA Mode: Only J106 has GATE/ENV switch; hide for J60 and J6
+        // VCA Mode: se oculta en J60/J6 por la configuracion de UI actual.
         const vcaMode = document.getElementById('vca-mode');
-        if (vcaMode) vcaMode.classList.toggle('hidden', isJ60 || isJ6);
+        if (vcaMode) vcaMode.classList.toggle('hidden', isClassic);
         // When VCA mode hidden, VCA controls should center LEVEL
         const vcaControls = document.querySelector('#vca .controls');
-        if (vcaControls) vcaControls.style.justifyContent = (isJ60 || isJ6) ? 'center' : '';
+        if (vcaControls) vcaControls.style.justifyContent = isClassic ? 'center' : '';
         
         // Voice Count selector: Only show in Super Six (hybrid mode); hide for fixed models
         // For single-model builds, force voice count to 6 (CLASSIC)
         const numVoicesRow = document.getElementById('setting-numVoices-row');
         if (numVoicesRow) numVoicesRow.classList.toggle('hidden', !isSuperSix);
         
-        // DCO separators: hide when adjacent groups are hidden (J-6 has LFO/PWM and SUB/NOISE hidden)
+        // Separadores del DCO: visibles tambien en el Juno-6.
         const dcoSection = document.getElementById('dco');
         if (dcoSection) {
             dcoSection.querySelectorAll('.separator').forEach(sep => {
-                sep.classList.toggle('hidden', isJ6);
+                sep.classList.remove('hidden');
             });
         }
         
@@ -328,14 +376,7 @@ function initApp() {
         // Engine row 2: when chorus is hidden (J-60, J-6), env module needs no right border
         // since it becomes the last element in the row
         const envModule = document.getElementById('env');
-        if (envModule) {
-            const isChorusHidden = !isJ106 && !isSuperSix;
-            if (isChorusHidden) {
-                envModule.style.borderRight = 'none';
-            } else {
-                envModule.style.borderRight = '';
-            }
-        }
+        if (envModule) envModule.style.borderRight = hasChorus ? '' : 'none';
         
         // Force numVoices to 6 (CLASSIC) for single-model builds
         // Only call setCalibrationParam when value differs to avoid redundant saves
@@ -474,7 +515,7 @@ function initApp() {
     }
 
     const updateUIProductNames = (name, targetModel) => {
-        const model = (targetModel !== undefined) ? targetModel : currentTargetModel;
+        const model = (targetModel !== undefined) ? normalizeModelId(targetModel) : currentTargetModel;
         currentProductName = name;
         currentTargetModel = model;
         document.title = name + " - Gold Standard";
@@ -504,7 +545,7 @@ function initApp() {
         // Show wrench button only on Super Six (model 0)
         const repairBtn = document.getElementById('about-repair-btn');
         if (repairBtn) {
-            repairBtn.style.display = (model === 0) ? 'inline-block' : 'none';
+            repairBtn.style.display = (model === MODEL.SUPER_SIX) ? 'inline-block' : 'none';
         }
         
         // Update model-specific visibility
@@ -663,6 +704,10 @@ function initApp() {
         console.error('[JUNiO] Error during UI setup:', e);
     }
 
+    // Debe estar disponible antes del primer updateThemeAndSkins(): ese
+    // primer render tambien aplica la visibilidad segun calibrationProfile.
+    window.__updateModelVisibility = updateModelVisibility;
+
     try {
         if (window.ServiceMode && typeof window.ServiceMode.refreshParams === 'function') {
             window.ServiceMode.refreshParams().then(() => {
@@ -677,11 +722,6 @@ function initApp() {
         console.error('[JUNiO] Error during theme/skin init:', e);
     }
 
-    // Expose updateModelVisibility globally so theme-manager.js can call it
-    // when the user changes calibrationProfile, adapting all UI sections
-    // (chorus, VCF polarity, VCA mode, etc.) to the selected profile.
-    window.__updateModelVisibility = updateModelVisibility;
-
     try {
         if (typeof switchPerformanceTab === 'function') {
             switchPerformanceTab('voltune');
@@ -693,6 +733,23 @@ function initApp() {
     console.log(`[DEBUG] initApp complete. targetModel=${currentTargetModel} calibrationProfile=${paramValuesCache['calibrationProfile']}`);
 
     callNative("uiReady");
+
+    // El volcado inicial del backend puede llegar escalonado. Pedir solo el
+    // valor actual de pwmMode evita re-sincronizar los 84 parametros y cubre
+    // el caso de que ese evento concreto se pierda.
+    try {
+        Promise.resolve(callNative("getSynthState")).then((state) => {
+            if (!state) return;
+            if (Array.isArray(state)) state = state[0];
+            if (!state || typeof state !== 'object') return;
+            const pwmMode = unwrapInitValue(state.pwmMode);
+            if (pwmMode !== undefined && typeof syncUI === 'function') {
+                syncUI('pwmMode', pwmMode);
+            }
+        }).catch(() => {});
+    } catch (e) {
+        console.warn('[JUNiO] No se pudo leer el estado inicial de PWM MODE:', e);
+    }
 }
 
 document.addEventListener('DOMContentLoaded', () => {

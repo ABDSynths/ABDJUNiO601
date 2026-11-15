@@ -6,8 +6,20 @@
 (function() {
     'use strict';
 
-    function parseJunoPatch(raw) {
-        return {
+    // JunoProtocol describe el formato del 106. El DCB del 60 usa el mismo
+    // tamaño de patch pero otro reparto de switches; su fuente de verdad es
+    // JunoFormatConverter::juno60BytesToValueTree. La representacion comun
+    // para la WebUI es normalizada; el AudioWorklet la convierte al dominio
+    // entero del motor.
+    function parseJunoPatch(raw, isJuno60 = false) {
+        const hpf = (3 - ((raw.sw2 >> 3) & 0x03)) / 3.0;
+        // Como JunoProtocol::decodeSW1 y el conversor DCB: sin bit de rango
+        // valido se queda en 8' (1 en SynthParams, 0.5 en la UI normalizada).
+        const dcoRange = (raw.sw1 & 0x01) ? 0.0
+            : (raw.sw1 & 0x02) ? 0.5
+            : (raw.sw1 & 0x04) ? 1.0
+            : 0.5;
+        const patch = {
             name: raw.name,
             lfoRate: raw.lfoRate / 127.0,
             lfoDelay: raw.lfoDelay / 127.0,
@@ -28,14 +40,42 @@
             release: raw.release / 127.0,
             subOscLevel: raw.subOsc / 127.0,
             subOsc: raw.subOsc / 127.0,
-            sawOn: (raw.sw1 & 0x01) ? 1.0 : 0.0,
-            pulseOn: (raw.sw1 & 0x02) ? 1.0 : 0.0,
-            chorus1: (raw.sw2 & 0x01) ? 1.0 : 0.0,
-            chorus2: (raw.sw2 & 0x02) ? 1.0 : 0.0,
-            vcaMode: (raw.sw1 & 0x04) ? 1.0 : 0.0,
-            vcfPolarity: (raw.sw1 & 0x08) ? 1.0 : 0.0,
-            hpfCutoff: (raw.sw2 >> 2) & 0x03,
-            hpfFreq: (raw.sw2 >> 2) & 0x03
+            dcoRange: dcoRange,
+            hpfCutoff: hpf,
+            hpfFreq: hpf
+        };
+
+        if (isJuno60) {
+            const pwm = (raw.sw1 & 0x40) ? patch.pwm : 0.0;
+            const subOsc = (raw.sw1 & 0x20) ? patch.subOsc : 0.0;
+            return {
+                ...patch,
+                pwmAmount: pwm,
+                pwm: pwm,
+                subOscLevel: subOsc,
+                subOsc: subOsc,
+                sawOn: (raw.sw1 & 0x08) ? 1.0 : 0.0,
+                pulseOn: (raw.sw1 & 0x10) ? 1.0 : 0.0,
+                chorus1: 0.0,
+                chorus2: 0.0,
+                pwmMode: (raw.sw1 & 0x80) ? 0.5 : 0.0,
+                vcfPolarity: (raw.sw2 & 0x02) ? 1.0 : 0.0,
+                vcaMode: (raw.sw2 & 0x01) ? 1.0 : 0.0
+            };
+        }
+
+        // Mismo reparto que JunoProtocol::decodeSW1/SW2. El bit 0 de SW2 es
+        // PWM MODE (no chorus): el chorus vive en SW1 (enable activo a 0,
+        // bit 6 = modo I).
+        return {
+            ...patch,
+            sawOn: (raw.sw1 & 0x10) ? 1.0 : 0.0,
+            pulseOn: (raw.sw1 & 0x08) ? 1.0 : 0.0,
+            chorus1: ((raw.sw1 & 0x20) === 0 && (raw.sw1 & 0x40)) ? 1.0 : 0.0,
+            chorus2: ((raw.sw1 & 0x20) === 0 && !(raw.sw1 & 0x40)) ? 1.0 : 0.0,
+            pwmMode: (raw.sw2 & 0x01) ? 0.5 : 0.0,
+            vcfPolarity: (raw.sw2 & 0x02) ? 1.0 : 0.0,
+            vcaMode: (raw.sw2 & 0x04) ? 1.0 : 0.0
         };
     }
 
@@ -126,7 +166,7 @@
         const bankDPatches = [];
         for (let i = 0; i < 64; i++) {
             const raw = juno60PatchesRaw[i % juno60PatchesRaw.length];
-            const p = parseJunoPatch(raw);
+            const p = parseJunoPatch(raw, true);
             const b = Math.floor(i / 8) + 1;
             const pt = (i % 8) + 1;
             bankDPatches.push({
@@ -176,6 +216,16 @@
         currentModel: 0,
         isAudioStarted: false
     };
+
+    // El cache y la UI guardan pwmMode normalizado (0 / 0,5 / 1). El 106 no
+    // tiene la parada ENV: si llega un valor heredado de un patch del 60/6 se
+    // recorta a MAN. La traduccion a 0/1/2 para el motor vive en dsp-processor.js,
+    // que es el unico punto que llama a wasm_set_parameter.
+    function clampPwmModeForModel(value) {
+        let normalized = Math.max(0.0, Math.min(1.0, Number(value) || 0));
+        if (state.currentModel === 1 && normalized > 0.75) normalized = 0.5;
+        return normalized;
+    }
 
     const sysexMirror = new Array(23).fill(0);
     sysexMirror[0] = 0xF0; sysexMirror[1] = 0x41; sysexMirror[2] = 0x30;
@@ -230,12 +280,18 @@
 
             state.workletNode = new AudioWorkletNode(state.audioCtx, 'abdjunio601-dsp-processor', {
                 outputChannelCount: [2],
-                processorOptions: { sampleRate: state.audioCtx.sampleRate }
+                processorOptions: {
+                    sampleRate: state.audioCtx.sampleRate,
+                    model: state.currentModel
+                }
             });
 
             state.workletNode.port.onmessage = (event) => {
                 if (event.data && event.data.type === 'status' && event.data.ready) {
                     console.log('✅ [WASM Backend] AudioWorklet C++ DSP Ready!');
+                    // El modelo puede haberse elegido antes de arrancar el audio;
+                    // el motor nace en Super Six y hay que aplicarlo aqui.
+                    state.workletNode.port.postMessage({ type: 'set_model', model: state.currentModel });
                     state.workletNode.port.postMessage({ type: 'set_params', params: state.parameterCache });
                 }
             };
@@ -273,22 +329,20 @@
     }
 
     function setParameter(id, val) {
-        state.parameterCache[id] = val;
-        // El motor WASM espera el valor del parametro, no el normalizado: pwmMode va 0/1/2
-        // (LFO/MAN/ENV), mientras que la UI manda 0 / 0,5 / 1.
-        const engineValue = (id === 'pwmMode') ? Math.round(val * 2) : val;
+        const normalized = (id === 'pwmMode') ? clampPwmModeForModel(val) : val;
+        state.parameterCache[id] = normalized;
         if (state.workletNode) {
-            state.workletNode.port.postMessage({ type: 'set_param', paramId: id, value: engineValue });
-            if (id === 'subOsc') state.workletNode.port.postMessage({ type: 'set_param', paramId: 'subOscLevel', value: val });
-            if (id === 'subOscLevel') state.workletNode.port.postMessage({ type: 'set_param', paramId: 'subOsc', value: val });
-            if (id === 'hpfFreq') state.workletNode.port.postMessage({ type: 'set_param', paramId: 'hpfCutoff', value: val });
-            if (id === 'hpfCutoff') state.workletNode.port.postMessage({ type: 'set_param', paramId: 'hpfFreq', value: val });
-            if (id === 'pwm') state.workletNode.port.postMessage({ type: 'set_param', paramId: 'pwmAmount', value: val });
-            if (id === 'pwmAmount') state.workletNode.port.postMessage({ type: 'set_param', paramId: 'pwm', value: val });
+            state.workletNode.port.postMessage({ type: 'set_param', paramId: id, value: normalized });
+            if (id === 'subOsc') state.workletNode.port.postMessage({ type: 'set_param', paramId: 'subOscLevel', value: normalized });
+            if (id === 'subOscLevel') state.workletNode.port.postMessage({ type: 'set_param', paramId: 'subOsc', value: normalized });
+            if (id === 'hpfFreq') state.workletNode.port.postMessage({ type: 'set_param', paramId: 'hpfCutoff', value: normalized });
+            if (id === 'hpfCutoff') state.workletNode.port.postMessage({ type: 'set_param', paramId: 'hpfFreq', value: normalized });
+            if (id === 'pwm') state.workletNode.port.postMessage({ type: 'set_param', paramId: 'pwmAmount', value: normalized });
+            if (id === 'pwmAmount') state.workletNode.port.postMessage({ type: 'set_param', paramId: 'pwm', value: normalized });
         }
-        emitSysExParamChange(id, val);
+        emitSysExParamChange(id, normalized);
         if (typeof window.onJuceEvent === 'function') {
-            window.onJuceEvent('onParameterChanged', { id, value: val });
+            window.onJuceEvent('onParameterChanged', { id, value: normalized });
         }
     }
 
@@ -321,28 +375,31 @@
     }
 
     function applyPresetParameters(paramObj) {
-        Object.assign(state.parameterCache, paramObj);
+        const normalized = { ...paramObj };
+        if (normalized.pwmMode !== undefined) {
+            normalized.pwmMode = clampPwmModeForModel(normalized.pwmMode);
+        }
+        Object.assign(state.parameterCache, normalized);
         if (state.workletNode) {
-            const params = { ...state.parameterCache };
-            if (params.pwmMode !== undefined) params.pwmMode = Math.round(params.pwmMode * 2);
-            state.workletNode.port.postMessage({ type: 'set_params', params });
+            state.workletNode.port.postMessage({ type: 'set_params', params: state.parameterCache });
         }
         if (typeof window.onJuceEvent === 'function') {
-            window.onJuceEvent('parameterSetUpdate', paramObj);
+            window.onJuceEvent('parameterSetUpdate', normalized);
         }
         sendSysExDump();
     }
 
     function setModel(modelId) {
+        // El selector usa los mismos indices que JUNO_TARGET_MODEL
+        // (0=SuperSix, 1=J106, 2=J60, 3=J6), que es lo que espera el motor.
         state.currentModel = modelId;
         if (state.workletNode) {
             state.workletNode.port.postMessage({ type: 'set_model', model: modelId });
         }
+        // bridge-core normaliza el modelo, recorta ENV en el 106 y actualiza
+        // la visibilidad al recibir este evento. No duplicar esa logica aqui.
         if (typeof window.onJuceEvent === 'function') {
             window.onJuceEvent('onProductNameUpdate', { name: 'ABD JUNiO', targetModel: modelId });
-        }
-        if (typeof window.__updateModelVisibility === 'function') {
-            window.__updateModelVisibility(modelId);
         }
     }
 

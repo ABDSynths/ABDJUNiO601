@@ -15,13 +15,15 @@ function setupSliders() {
             val = Math.max(0, Math.min(1, val));
             let hpfFine = null;
             if (paramID === 'hpfFreq') {
-                const isJ6 = (typeof getCompiledTargetModel === 'function') && getCompiledTargetModel() === 0;
+                // JUNO_TARGET_MODEL: 0=Super Six, 3=Juno-6. Solo el 6 tiene
+                // el HPF continuo; el 60 y el 106 son conmutados.
+                const isJ6 = (typeof getCompiledTargetModel === 'function') && getCompiledTargetModel() === 3;
                 if (isJ6) {
                     // Juno-6: potenciometro continuo -> escalon + fraccion.
                     const steps = val * 3;
                     const pos = Math.min(3, Math.floor(steps));
                     hpfFine = Math.max(0, Math.min(1, steps - pos));
-                    val = pos;
+                    val = pos / 3;
                 } else {
                     val = Math.round(val * 3) / 3;
                 }
@@ -162,6 +164,12 @@ function setupOctaveButtons() {
     }
 }
 
+function getPwmModeStops(sw) {
+    // El 106 tiene dos paradas canonicas (LFO/MAN); el 6, el 60 y Super Six
+    // conservan ENV. bridge-core.js marca el interruptor al cambiar de modelo.
+    return (sw && sw.getAttribute('data-pwm-stops') === '2') ? 2 : 3;
+}
+
 function setupButtons() {
     document.querySelectorAll('.sq[data-param], .tiny-btn[data-param], .juno-btn[data-param], .poly-btn[data-param]').forEach(btn => {
         const paramID = btn.getAttribute('data-param');
@@ -276,15 +284,16 @@ function setupButtons() {
         const paramID = sw.getAttribute('data-param');
         sw.addEventListener('pointerdown', (e) => {
             e.preventDefault();
-            // PWM MODE is the one switch with three stops on all four models: it cycles
-            // LFO -> MAN -> ENV. The parameter is an int 0..2, so its stops are the
-            // normalized values 0 / 0.5 / 1.
+            // PWM MODE: el 106 solo tiene LFO/MAN; el 6 y el 60 anaden ENV.
+            // El parametro es un entero 0..2 y la UI manda su forma normalizada
+            // (0 / 0,5 / 1), de modo que las dos paradas del 106 son 0 / 0,5.
             const isPwmMode = paramID === 'pwmMode';
             const current = parseFloat(sw.getAttribute('data-state') || "0");
             let next;
             if (isPwmMode) {
-                const stop = Math.min(Math.max(parseInt(current, 10) || 0, 0), 2);
-                next = ((stop + 1) % 3) / 2;
+                const stops = getPwmModeStops(sw);
+                const stop = Math.min(Math.max(parseInt(current, 10) || 0, 0), stops - 1);
+                next = ((stop + 1) % stops) / 2;
             } else {
                 next = current > 0.5 ? 0.0 : 1.0;
             }
@@ -429,17 +438,18 @@ function syncUI(id, val) {
             filmstrip.style.backgroundPositionY = yOffset + 'px';
         }
         const peg = pod.querySelector('.sw-peg');
-        if (peg) {
-            if (id === 'pwmMode') {
-                // Three stops inside the same 54 px path: LFO at the top, MAN in the middle,
-                // ENV at the bottom. data-state keeps the stop index (0..2).
-                const stop = Math.round(Math.min(Math.max(val, 0), 1) * 2);
-                peg.style.bottom = ((2 - stop) * 19) + 'px';
-                pod.setAttribute('data-state', String(stop));
-            } else {
-                peg.style.bottom = (val > 0.5) ? ((id === 'vcaMode') ? '38px' : '0px') : ((id === 'vcaMode') ? '0px' : '38px');
-                pod.setAttribute('data-state', val > 0.5 ? "1" : "0");
-            }
+        if (id === 'pwmMode') {
+            // Tres paradas en el 6/60/Super Six (LFO, MAN, ENV) y dos en el
+            // 106 (LFO, MAN). data-state guarda el indice de parada y debe
+            // existir aunque el pegado no este montado todavia.
+            const stops = getPwmModeStops(pod);
+            const stop = Math.min(stops - 1, Math.round(Math.min(Math.max(val, 0), 1) * 2));
+            paramValuesCache[id] = stop / 2;
+            if (peg) peg.style.bottom = (stops === 2 ? (1 - stop) * 38 : (2 - stop) * 19) + 'px';
+            pod.setAttribute('data-state', String(stop));
+        } else if (peg) {
+            peg.style.bottom = (val > 0.5) ? ((id === 'vcaMode') ? '38px' : '0px') : ((id === 'vcaMode') ? '0px' : '38px');
+            pod.setAttribute('data-state', val > 0.5 ? "1" : "0");
         }
         const btn = pod.tagName === 'BUTTON' ? pod : pod.querySelector('button');
         if (btn) {
