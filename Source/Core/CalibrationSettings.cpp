@@ -137,13 +137,17 @@ void CalibrationSettings::buildParameterList()
     regTriple("chorusHiss", "Analog Hiss Level", "CHORUS", "dB", "Baseline analog noise level of the BBD delay lines.", -68.0f, -96.0f, -30.0f, 0.5f);
     // Numeros en JunoConstants (una sola copia). Los dos mandos existen para poder calibrar
     // cada modo por separado si algun dia se mide en hardware.
-    regTriple("chorusDelayI", "Chorus I Base Delay", "CHORUS", "ms", "Base delay for Chorus I mode (Factory 3.3ms, measured from hardware click timing).", JunoConstants::kChorusDelayIMs, 1.0f, 10.0f, 0.1f);
-    regTriple("chorusDelayII", "Chorus II Base Delay", "CHORUS", "ms", "Base delay for Chorus II mode: same center as mode I by measurement; modes differ in speed and depth, not in delay.", JunoConstants::kChorusDelayIIMs, 2.0f, 20.0f, 0.1f);
+    regTriple("chorusDelayI", "Chorus I Base Delay", "CHORUS", "ms", "Base delay for Chorus I mode (factory value measured from hardware click timing).", JunoConstants::kChorusDelayMs, 1.0f, 10.0f, 0.1f);
+    regTriple("chorusDelayII", "Chorus II Base Delay", "CHORUS", "ms", "Base delay for Chorus II mode: same center as mode I by measurement; modes differ in speed and depth, not in delay.", JunoConstants::kChorusDelayMs, 2.0f, 20.0f, 0.1f);
     regTriple("chorusGainDry", "Chorus Dry Gain (IC6)", "CHORUS", "x", "Dry signal gain multiplier at IC6 summing stage (Factory 0.863).", 0.863f, 0.5f, 1.5f, 0.001f);
     regTriple("chorusGainWet", "Chorus Wet Gain (IC6)", "CHORUS", "x", "Wet/BBD signal gain multiplier at IC6 summing stage (Factory 1.257).", 1.257f, 0.5f, 2.0f, 0.001f);
-    regTriple("chorusLfoRate", "Chorus I LFO Frequency", "CHORUS", "Hz", "Internal hardware LFO rate for chorus modulation (measured: 0.514Hz, lfrancis J106).", JunoConstants::kChorusRateIHz, 0.1f, 2.0f, 0.01f);
-    regTriple("chorusLfoRateII", "Chorus II LFO Frequency", "CHORUS", "Hz", "Second internal LFO rate for chorus modulation (measured on J6: 0.842Hz).", JunoConstants::kChorusRateIIHz, 0.1f, 2.0f, 0.01f);
-    regTriple("chorusBothRate", "Chorus I+II Frequency", "CHORUS", "Hz", "Accelerated LFO rate when both I and II are pressed (measured on J6: 7.85Hz).", JunoConstants::kChorusBothRateHz, 1.0f, 15.0f, 0.1f);
+    // Las tres tasas ya se registran por modelo (_J6/_J60/_J106) y ProcessorState
+    // las resuelve con getValueForModel(p.modelChorus). Hoy los defaults siguen
+    // compartidos para no cambiar el sonido; los candidatos del 106 (0.863/9.75)
+    // quedan pendientes de medida y se aplicarian solo en las entradas _J106.
+    regTriple("chorusLfoRate", "Chorus I LFO Frequency", "CHORUS", "Hz", "Internal hardware LFO rate for chorus modulation (measured on J106; lfrancis).", JunoConstants::kChorusRateIHz, 0.1f, 2.0f, 0.01f);
+    regTriple("chorusLfoRateII", "Chorus II LFO Frequency", "CHORUS", "Hz", "Second internal LFO rate for chorus modulation (measured on J6).", JunoConstants::kChorusRateIIHz, 0.1f, 2.0f, 0.01f);
+    regTriple("chorusBothRate", "Chorus I+II Frequency", "CHORUS", "Hz", "Accelerated LFO rate when both I and II are pressed (measured on J6).", JunoConstants::kChorusBothRateHz, 1.0f, 15.0f, 0.1f);
     regTriple("chorusModDepth", "Chorus Mod Depth", "CHORUS", "ms", "Maximum LFO sweep width in milliseconds.", 1.5f, 0.1f, 5.0f, 0.1f);
     regTriple("chorusSatBoost", "Chorus Saturation", "CHORUS", "", "Analog warmth boost and subtle clipping (1.0 = clean).", 1.2f, 0.5f, 2.0f, 0.05f);
     regTriple("chorusFilterCutoff", "Chorus Filter Cutoff", "CHORUS", "Hz", "Post-BBD reconstruction filter frequency range.", 8000.0f, 2000.0f, 15000.0f, 100.0f);

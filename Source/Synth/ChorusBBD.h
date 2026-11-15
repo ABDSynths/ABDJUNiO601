@@ -296,9 +296,9 @@ struct BBDLine
  *
  *  Emula el chip MN3009 (utilizado en el coro del Juno-106):
  *  - Dos líneas de retardo por modo (L+R).
- *  - Chorus I: ~3.3ms delay base, LFO ~0.514Hz.
- *  - Chorus II: ~3.3ms delay base, LFO ~0.842Hz.
- *  - Chorus I+II: Modo vibrato rápido combinando ambos.
+ *  - Chorus I: centro de retardo JunoConstants::kChorusDelayMs, LFO JunoConstants::kChorusRateIHz.
+ *  - Chorus II: mismo centro de retardo, LFO JunoConstants::kChorusRateIIHz.
+ *  - Chorus I+II: modo vibrato rápido combinando ambos (JunoConstants::kChorusBothRateHz).
  */
 class ChorusBBD
 {
@@ -374,8 +374,8 @@ private:
     double sr{44100.0};
 
     // [Build 29] Calibration Values
-    float calDelayI{JunoConstants::kChorusDelayIMs};
-    float calDelayII{JunoConstants::kChorusDelayIIMs};
+    float calDelayI{JunoConstants::kChorusDelayMs};
+    float calDelayII{JunoConstants::kChorusDelayMs};
     float calGainDry{0.863f};
     float calGainWet{1.257f};
     float calModDepth{1.5f};

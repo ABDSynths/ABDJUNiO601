@@ -108,8 +108,8 @@ struct SynthParams
     float vcaVelSensScale = 1.0f;
 
     // [Build 29] Chorus Calibration (numeros en JunoConstants: una sola copia)
-    float chorusDelayI       = JunoConstants::kChorusDelayIMs;
-    float chorusDelayII      = JunoConstants::kChorusDelayIIMs;
+    float chorusDelayI       = JunoConstants::kChorusDelayMs;
+    float chorusDelayII      = JunoConstants::kChorusDelayMs;
     float chorusGainDry      = 0.863f;
     float chorusGainWet      = 1.257f;
     float chorusModDepth     = 1.5f;
