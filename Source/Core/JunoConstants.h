@@ -28,7 +28,7 @@ constexpr float kUnisonDetuneMaxSemitones = 0.5f;
 // --- Coro BBD ---
 // KR-106, rama activa: un solo centro para los dos BBD y los tres modos, que se
 // distinguen por velocidad y profundidad, no por retardo. Aqui viven los defaults:
-// la leen SynthParams, CalibrationSettings y ChorusBBD.
+// los leen SynthParams, CalibrationSettings y ChorusBBD.
 // Procedencia: click de una nota, (τL+τR)/2 de los BBD en antifase, std < 0,04 ms.
 constexpr float kChorusDelayMs    = 3.3f;
 constexpr float kChorusRateIHz    = 0.514f;

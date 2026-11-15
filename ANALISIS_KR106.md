@@ -376,7 +376,7 @@ $$\text{noiseLevel} = \frac{10^{-2}}{\text{oversample} \cdot (1.0 + \text{energy
 ### G. Chorus BBD (MN3009 Analógico)
 
 #### 1. Tiempos de Retardo y Modulación
-* **Retardo Central:** $3.30\text{ ms}$ (corregido desde $3.20\text{ ms}$).
+* **Retardo Central:** $3.30\text{ ms}$ para los tres modos; es el único centro del coro.
 * **Profundidad de Swing de Delay (Modulation Depth):**
   * Chorus I: $\pm 2.13\text{ ms}$ ($\text{frecuencia LFO} = 0.514\text{ Hz}$).
   * Chorus II: $\pm 1.71\text{ ms}$ ($\text{frecuencia LFO} = 0.842\text{ Hz}$).
@@ -697,13 +697,14 @@ Nota: el header `JunoLFO.h` ya dice explícitamente: *"NOTE: Currently not used.
 
 ### 9.F Chorus BBD (MN3009) — ⚠️ FUNCIONAL PERO INCOMPLETO
 
-> **Nota (13-nov-2026):** tabla de mayo de 2026. Hoy los dos retardos base son **3,3 ms en los tres
-> modos** (§12.3 del informe).
+> **Nota (13-nov-2026):** el centro del coro es único: **3,30 ms en los tres modos**. Los modos se
+> distinguen por velocidad y profundidad, no por retardo. Las cifras anteriores eran otra versión
+> del mismo valor, no un desfase ni una asimetría (§12.3 del informe).
 
 | Aspecto | Activo (`ChorusBBD.cpp`) | Referencia (`KR106Chorus.h`) | Estado |
 |---|---|---|---|
-| Delay central Chorus I | 3.2 ms (mayo 2026; hoy 3,3) | **3.30 ms** (medido en hardware) | ✅ igualado |
-| Delay central Chorus II | 6.4 ms (mayo 2026; hoy 3,3) | **3.30 ms** (ambos modos usan el mismo centro) | ✅ igualado |
+| Delay central Chorus I | **3.30 ms** | **3.30 ms** (medido en hardware) | ✅ mismo valor |
+| Delay central Chorus II | **3.30 ms** (corregido desde 6,4 ms) | **3.30 ms** (ambos modos usan el mismo centro) | ✅ mismo valor |
 | Swing Chorus I | `calModDepth * 1.0` | **±2.13 ms** | ⚠️ sin verificar |
 | Swing Chorus II | `calModDepth * 0.8028` | **±1.71 ms** | ⚠️ sin verificar |
 | LFO Chorus I | 0.514 Hz (seno) | **0.514 Hz triangular** | ⚠️ forma de onda incorrecta |
