@@ -1,0 +1,7 @@
+ABDJUNiO601
+Marca de raiz del repositorio.
+
+Los tests resuelven fixtures (`Tests/fixtures/`) y lineas base (`Tests/baseline/`)
+SOLO bajo el directorio que contiene este fichero. Si lo borras, toda prueba que
+dependa de un fichero del repo falla (fail-closed) hasta que lo restaures o
+definas JUNO_REPO_ROOT apuntando a un arbol que lo tenga.

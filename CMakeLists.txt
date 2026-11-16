@@ -405,6 +405,8 @@ target_sources(JunoUnitTests PRIVATE
     Source/Core/Tests/TapeEchoTests.cpp
     Source/Core/Tests/LfoTablesTests.cpp
     Source/Core/Tests/MidiLearnTests.cpp
+    Source/Core/Tests/FixturePolicyTests.cpp
+    Source/Core/Tests/StrictCsvTests.cpp
     Source/Synth/JunoTapeEcho.cpp
     Source/Synth/JunoDCO.cpp
     Source/Synth/JunoADSR.cpp
