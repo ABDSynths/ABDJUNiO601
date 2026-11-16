@@ -1,9 +1,13 @@
 #define JUCE_UNIT_TESTS 1
 #include <JuceHeader.h>
+#include <cmath>
 #include <cstdlib>
 
 #include "../ArpModelGate.h"
+#include "../CalibrationSettings.h"
 #include "../Importers/JunoCsvImporter.h"
+#include "../JunoConstants.h"
+#include "../JunoEngine.h"
 #include "../LfoTables.h"
 #include "../MidiChannelFilter.h"
 #include "../ParameterMigration.h"
@@ -18,6 +22,10 @@
 #include "../Synth/JunoVCF.h"
 #include "../Synth/JunoVoice.h"
 #include "../SynthParams.h"
+#include "TestRepoFile.h"
+
+using test_support::findRepoFile;
+
 // ============================================================================
 // GET_MODEL Macro Tests
 // These verify that the model routing macros return the correct values
@@ -209,7 +217,7 @@ public:
             // For a bipolar pulse wave (-1 to +1), RMS is always 1 regardless
             // of duty cycle. Instead we use the DC average (mean):
             //   average = (1 - 2*D) where D = duty cycle fraction at -1
-            // At 50% duty (J6 fixed): average ≈ 0
+            // At 50% duty (PWM slider at minimum on the J6): average ≈ 0
             // At extreme duty (J106): average is near -1 or +1
 
             // J6: measure DC average with PWM at minimum
@@ -245,10 +253,40 @@ public:
             // El minimo del deslizador es 50 % de anchura (DC ~0) y el maximo
             // estrecha el pulso: la media se va del cero. Antes el 6 se quedaba
             // clavado en 50 % fuese cual fuese el deslizador (J1).
+            // El SIGNO forma parte del contrato: `JunoDCO` invierte la anchura
+            // (effPW = 1 - D) en los tres modelos, asi que el maximo del
+            // deslizador da media POSITIVA. Si alguien quita la inversion, o la
+            // limita al 106, estas aserciones fallan con el signo medido. Las de
+            // solo |media| no lo detectaban: |+0,90| y |-0,90| son iguales.
+            auto dcAverageForModel = [](int model, float pwm) {
+                JunoDCO d;
+                d.prepare(44100.0, 512);
+                d.setModel(model);
+                d.setFrequency(220.0f);
+                d.setSawLevel(0.0f);
+                d.setPulseLevel(1.0f);
+                d.setSubLevel(0.0f);
+                d.setPWM(pwm);
+
+                float sum = 0.0f;
+                for (int i = 0; i < 4410; ++i)
+                    sum += d.getNextSample(0.0f);
+                return sum / 4410.0f;
+            };
+
+            const float avg60Min = dcAverageForModel(1, 0.0f);
+            const float avg60Max = dcAverageForModel(1, 1.0f);
+
             expect(std::abs(avgMin) < 0.05f,
                    "PWM al minimo debe dar 50 % de anchura (DC ~0), avg=" + juce::String(avgMin));
-            expect(std::abs(avgMax) > 0.20f,
-                   "PWM al maximo debe estrechar el pulso, avg=" + juce::String(avgMax));
+            expect(avgMax > 0.20f,
+                   "J6: PWM al maximo debe dar media POSITIVA (inversion 1-D), avg=" + juce::String(avgMax));
+            expect(std::abs(avg60Min) < 0.05f,
+                   "J60: PWM al minimo debe dar 50 % de anchura (DC ~0), avg=" + juce::String(avg60Min));
+            expect(avg60Max > 0.20f,
+                   "J60: PWM al maximo debe dar media POSITIVA (inversion 1-D), avg=" + juce::String(avg60Max));
+            expectWithinAbsoluteError(avgMax, avg60Max, 0.05f,
+                                      "J6 y J60 comparten la misma convencion de polaridad en el maximo");
 
             // J106: verify that PWM slider DOES affect output
             JunoDCO dco106Min;
@@ -285,8 +323,14 @@ public:
             expect(dcDiff > 0.25f,
                    "J106 mode: PWM should create DC offset difference. avg(min)=" + juce::String(avg106Min) + ", avg(max)=" + juce::String(avg106Max) + ", diff=" + juce::String(dcDiff));
 
-            std::printf("DCO PWM test: J6 avg(min)=%.4f avg(max)=%.4f, J106 avg(min)=%.4f avg(max)=%.4f diff=%.4f\n",
-                        avgMin, avgMax, avg106Min, avg106Max, dcDiff);
+            // Direccion firmada del 106: misma convencion que el 6 y el 60.
+            expect(avg106Max > 0.20f,
+                   "J106: PWM al maximo debe dar media POSITIVA (inversion 1-D), avg=" + juce::String(avg106Max));
+            expectWithinAbsoluteError(avg106Max, avgMax, 0.05f,
+                                      "J106 y J6 comparten la misma convencion de polaridad en el maximo");
+
+            std::printf("DCO PWM test: J6 avg(min)=%.4f avg(max)=%.4f, J60 avg(min)=%.4f avg(max)=%.4f, J106 avg(min)=%.4f avg(max)=%.4f diff=%.4f\n",
+                        avgMin, avgMax, avg60Min, avg60Max, avg106Min, avg106Max, dcDiff);
         }
 
         beginTest("PWM MODE: MAN fijo, LFO modula y ENV sigue a la envolvente");
@@ -720,7 +764,7 @@ public:
             p.modelUnison = 0;
             p.modelPoly   = 0;
 
-            // J6: continuous DCO (no sub/PWM control)
+            // J6: DCO continuo; el hardware SI tiene sub y PWM (se prueban arriba)
             expect(GET_MODEL_DCO(p) == 0, "J6 config: GET_MODEL_DCO should be 0");
             // J6: no chorus
             expect(GET_MODEL_CHORUS(p) == 0, "J6 config: GET_MODEL_CHORUS should be 0");
@@ -1255,9 +1299,9 @@ public:
             dco.setFrequency(440.0f);
             dco.setSawLevel(1.0f);   // Full saw
             dco.setPulseLevel(0.0f); // No pulse
-            dco.setSubLevel(0.0f);   // No sub (J6 ignores this anyway)
+            dco.setSubLevel(0.0f);   // Sub a cero: este test aisla saw+noise (el J6 si tiene sub)
             dco.setNoiseLevel(1.0f); // Full noise
-            dco.setPWM(0.5f);        // Should be ignored in J6 mode
+            dco.setPWM(0.5f);        // PWM a 0,5: este test aisla saw+noise (el J6 si tiene PWM)
 
             float peak           = 0.0f;
             float rmsSum         = 0.0f;
@@ -1450,14 +1494,62 @@ public:
             }
         }
 
+        beginTest("6/60: los 11 puntos de la tabla LFO en ambos perfiles");
+        {
+            // Referencia de KR-106. No se usa rateHz() como valor esperado:
+            // eso solo comprobaria que el motor sigue al perfil, no que el
+            // perfil siga la tabla. Se exige el mismo limite de error (0,13 %)
+            // para J6 y J60, de modo que una divergencia futura del 60 falle.
+            static constexpr double kReferenceHz[11] = {
+                0.142, 0.269, 0.468, 0.783, 1.275, 2.043,
+                3.233, 5.070, 7.926, 12.546, 21.105};
+
+            for (int model = 0; model <= 1; ++model)
+            {
+                const auto& profile = (model == 0) ? abd::synth::kJunoLfoProfileJ6
+                                                   : abd::synth::kJunoLfoProfileJ60;
+
+                for (int i = 0; i < 11; ++i)
+                {
+                    const double expected = kReferenceHz[i];
+                    const double actual   = profile.rateHz((float)i / 10.0f);
+
+                    expect(std::abs(actual - expected) <= expected * 0.0013,
+                           "modelo " + juce::String(model) + ", punto " + juce::String(i) + ": referencia " + juce::String(expected, 3) + " Hz, perfil " + juce::String(actual, 4) + " Hz");
+                }
+            }
+        }
+
+        beginTest("6/60: el RC de ambos perfiles coincide y deriva tau = delay/2");
+        {
+            const auto& j6  = abd::synth::kJunoLfoProfileJ6;
+            const auto& j60 = abd::synth::kJunoLfoProfileJ60;
+
+            for (int i = 0; i <= 10; ++i)
+            {
+                const float slider  = (float)i / 10.0f;
+                const float delay6  = j6.delaySeconds(slider);
+                const float delay60 = j60.delaySeconds(slider);
+                const float tau6    = j6.delayTauSeconds(slider);
+                const float tau60   = j60.delayTauSeconds(slider);
+
+                expectWithinAbsoluteError(delay60, delay6, 1.0e-6f,
+                                          "punto " + juce::String(i) + ": el delay del J60 debe coincidir con el J6");
+                expectWithinAbsoluteError(tau60, tau6, 1.0e-6f,
+                                          "punto " + juce::String(i) + ": tau del J60 debe coincidir con el J6");
+                expectWithinAbsoluteError(tau6, delay6 * 0.5f, 1.0e-5f,
+                                          "punto " + juce::String(i) + ": tau debe ser delay/2");
+            }
+        }
+
         beginTest("6/60: el delay retrasa la aparicion del LFO");
         {
-            const float conDelay = measureRms(0, 0.5f, 3.0f, 0.10);
+            const float conDelay = measureRms(0, 0.5f, JunoConstants::kLfoDelayMaxSeconds, 0.10);
             const float sinDelay = measureRms(0, 0.5f, 0.0f, 0.10);
 
             expect(sinDelay > 0.0f, "sin delay el LFO debe oirse desde el principio");
             expect(conDelay < 0.25f * sinDelay,
-                   "con delay 3 s los primeros 100 ms deben ser casi silencio: con=" + juce::String(conDelay, 4) + " sin=" + juce::String(sinDelay, 4));
+                   "con delay 2 s los primeros 100 ms deben ser casi silencio: con=" + juce::String(conDelay, 4) + " sin=" + juce::String(sinDelay, 4));
         }
 
         beginTest("106: sigue con la tabla ROM del firmware, sin tocar");
@@ -1553,6 +1645,147 @@ private:
 };
 
 static JunoLfoModelTests junoLfoModelTests;
+
+// ============================================================================
+// Guarda del tope de delay del 6/60. El valor canonico vive en
+// JunoConstants::kLfoDelayMaxSeconds. Un calibration.json antiguo con 3,0 s
+// conserva el mismo sonido porque el divisor del mando usa ese mismo 3,0; el
+// test lo comprueba al maximo y, a mitad de mando, verifica que el motor usa
+// el divisor de la calibracion y no el default: sin setDelayMax, 1,5/2 = 0,75.
+// ============================================================================
+class JunoLfoDelayCapTests : public juce::UnitTest
+{
+public:
+    JunoLfoDelayCapTests()
+        : juce::UnitTest("Juno LFO delay cap", "JunoModel") {}
+
+    void runTest() override
+    {
+        beginTest("6/60: tope de 2 s y calibracion vieja de 3 s");
+
+        for (int model = 0; model <= 1; ++model)
+        {
+            const auto& profile  = (model == 0) ? abd::synth::kJunoLfoProfileJ6
+                                                : abd::synth::kJunoLfoProfileJ60;
+            const float maxDelay = profile.delaySeconds(1.0f);
+            const float maxTau   = profile.delayTauSeconds(1.0f);
+
+            expectWithinAbsoluteError(maxDelay, JunoConstants::kLfoDelayMaxSeconds, 1.0e-4f,
+                                      "modelo " + juce::String(model) + ": el perfil debe topar en 2.0 s, no " + juce::String(maxDelay, 4) + " s");
+            expectWithinAbsoluteError(maxTau, JunoConstants::kLfoDelayMaxSeconds * 0.5f, 1.0e-4f,
+                                      "modelo " + juce::String(model) + ": tau debe ser delay/2 (1.0 s), no " + juce::String(maxTau, 4) + " s");
+
+            const float defaultAt1s = measureFade(model, 1.0f, JunoConstants::kLfoDelayMaxSeconds, 1.0);
+            const float defaultAt2s = measureFade(model, 1.0f, JunoConstants::kLfoDelayMaxSeconds, 2.0);
+
+            // El perfil deriva tau=delay/2: la RC alcanza 1-exp(-1)=0.6321 al
+            // 63 % del delay (1 s) y 1-exp(-2)=0.8647 al final (2 s).
+            expectWithinAbsoluteError(defaultAt1s, 1.0f - std::exp(-1.0f), 0.01f,
+                                      "modelo " + juce::String(model) + ": a 1 s el fade fue " + juce::String(defaultAt1s, 4));
+            expectWithinAbsoluteError(defaultAt2s, 1.0f - std::exp(-2.0f), 0.01f,
+                                      "modelo " + juce::String(model) + ": a 2 s el fade fue " + juce::String(defaultAt2s, 4));
+
+            // Un calibration.json viejo con 3 s sigue dando el mismo tope: el
+            // divisor tambien usa 3 y el slider normalizado no cambia.
+            const float oldAt1s = measureFade(model, 1.0f, kOldCalibrationMax, 1.0);
+            const float oldAt2s = measureFade(model, 1.0f, kOldCalibrationMax, 2.0);
+            expectWithinAbsoluteError(oldAt1s, defaultAt1s, 1.0e-4f,
+                                      "modelo " + juce::String(model) + ": la calibracion de 3 s no cambia el fade a 1 s");
+            expectWithinAbsoluteError(oldAt2s, defaultAt2s, 1.0e-4f,
+                                      "modelo " + juce::String(model) + ": la calibracion de 3 s no cambia el fade a 2 s");
+
+            // A mitad de mando, 3 s debe normalizar 0,5: delay 1,0 s y tau
+            // 0,5 s. Sin setDelayMax, el default 2 s convertiria 1,5/2 = 0,75
+            // y estos valores subirian: la guarda muerde.
+            const float oldHalfAt500ms = measureFade(model, 0.5f, kOldCalibrationMax, 0.5);
+            const float oldHalfAt1s    = measureFade(model, 0.5f, kOldCalibrationMax, 1.0);
+            expectWithinAbsoluteError(oldHalfAt500ms, 1.0f - std::exp(-1.0f), 0.01f,
+                                      "modelo " + juce::String(model) + ": a mitad de mando y 0,5 s el fade fue " + juce::String(oldHalfAt500ms, 4));
+            expectWithinAbsoluteError(oldHalfAt1s, 1.0f - std::exp(-2.0f), 0.01f,
+                                      "modelo " + juce::String(model) + ": a mitad de mando y 1 s el fade fue " + juce::String(oldHalfAt1s, 4) + " (si es mayor, el divisor no es 3 s)");
+        }
+    }
+
+private:
+    static constexpr int kBlock               = 512;
+    static constexpr double kSampleRate       = 48000.0;
+    static constexpr float kOldCalibrationMax = 3.0f;
+
+    static float measureFade(int model, float delaySlider, float delayMax, double seconds)
+    {
+        JunoEngine engine;
+        engine.prepare(kSampleRate, kBlock);
+
+        SynthParams params;
+        params.modelDCO     = model; // el masterLFO sigue GET_MODEL_DCO
+        params.arpEnabled   = false;
+        params.modelArp     = 2; // arp apagado en los tres builds
+        params.lfoDelay     = delaySlider;
+        params.lfoDelayMax  = delayMax;
+        params.lfoRate      = 0.5f;
+        params.masterVolume = 0.25f;
+
+        engine.noteOn(1, 60, 1.0f);
+        renderSeconds(engine, params, seconds);
+        return engine.getMasterLfoDelayEnvelope();
+    }
+
+    static void renderSeconds(JunoEngine& engine, SynthParams& params, double seconds)
+    {
+        juce::AudioBuffer<float> buffer(2, kBlock);
+        int remaining = (int)(seconds * kSampleRate);
+
+        while (remaining > 0)
+        {
+            const int n = juce::jmin(kBlock, remaining);
+            buffer.clear();
+            engine.process(params, buffer, n, false);
+            remaining -= n;
+        }
+    }
+};
+
+static JunoLfoDelayCapTests junoLfoDelayCapTests;
+
+// ============================================================================
+// lfoDelayMax: recorrido global, no una ley de delay por modelo
+// ============================================================================
+class JunoLfoDelayMaxCalibrationTests : public juce::UnitTest
+{
+public:
+    JunoLfoDelayMaxCalibrationTests()
+        : juce::UnitTest("Juno LFO delay max calibration", "JunoModel") {}
+
+    void runTest() override
+    {
+        beginTest("lfoDelayMax es global y no tiene copias _J6/_J60/_J106");
+        CalibrationSettings cal(false, false);
+
+        auto* base = cal.getParam("lfoDelayMax");
+        expect(base != nullptr, "falta el registro global lfoDelayMax");
+        if (base == nullptr)
+            return;
+
+        expectWithinAbsoluteError(base->defaultValue, JunoConstants::kLfoDelayMaxSeconds, 1.0e-6f,
+                                  "el recorrido global sigue siendo 2.0 s");
+
+        const char* suffixes[] = {"_J6", "_J60", "_J106"};
+        for (int model = 0; model < 3; ++model)
+        {
+            const std::string id = std::string("lfoDelayMax") + suffixes[model];
+            expect(cal.getParam(id) == nullptr, "no debe existir " + juce::String(id));
+            expectWithinAbsoluteError(cal.getValueForModel("lfoDelayMax", model), JunoConstants::kLfoDelayMaxSeconds, 1.0e-6f,
+                                      "los tres modelos leen el mismo valor global");
+        }
+
+        cal.setValue("lfoDelayMax", 3.0f, false);
+        for (int model = 0; model < 3; ++model)
+            expectWithinAbsoluteError(cal.getValueForModel("lfoDelayMax", model), 3.0f, 1.0e-6f,
+                                      "el cambio global llega a los tres modelos");
+    }
+};
+
+static JunoLfoDelayMaxCalibrationTests junoLfoDelayMaxCalibrationTests;
 // ============================================================================
 // Profundidad LFO -> DCO por modelo (Sprint 18, Fase D)
 // ============================================================================
@@ -1572,7 +1805,7 @@ public:
             expectWithinAbsoluteError(abd::synth::junoDcoLfoDepthSemitones(2, 0.0f), 0.0f, 0.001f,
                                       "106 al minimo = 0 st");
 
-            // 6/60: tabla medida (KR-106), maximo 2,526 st y punto medio 0,405.
+            // 6: tabla medida (KR-106), maximo 2,526 st y punto medio 0,405; el 60 la comparte.
             expectWithinAbsoluteError(abd::synth::junoDcoLfoDepthSemitones(0, 1.0f), 2.526f, 0.001f,
                                       "J6 al maximo = 2,526 st");
             expectWithinAbsoluteError(abd::synth::junoDcoLfoDepthSemitones(0, 0.5f), 0.405f, 0.001f,
@@ -1683,7 +1916,7 @@ public:
 
         beginTest("Los 128 patches del banco conservan HPF y rango de octava");
         {
-            auto csv = juce::File::getCurrentWorkingDirectory().getChildFile("J106_Factory_Bank.csv");
+            auto csv = findRepoFile("J106_Factory_Bank.csv");
             if (!csv.existsAsFile())
             {
                 expect(false, "no encuentro " + csv.getFullPathName());
@@ -1863,6 +2096,59 @@ public:
         c.setFilterCutoff(4000.0f);
         expectWithinAbsoluteError(c.getFilterCutoff(), 4000.0f, 0.5f,
                                   "repetir el mismo valor no cambia nada");
+
+        beginTest("Las tasas del coro se resuelven por modelo sin cambiar los defaults");
+        CalibrationSettings cal(false, false); // sin leer ni escribir el calibration.json del usuario
+
+        auto modelId = [](const char* base, int model) {
+            return std::string(base) + (model == 2 ? "_J106" : model == 1 ? "_J60"
+                                                                          : "_J6");
+        };
+
+        struct RateDefault
+        {
+            const char* id;
+            float value;
+        };
+        const RateDefault rates[] = {
+            {"chorusLfoRate", JunoConstants::kChorusRateIHz},
+            {"chorusLfoRateII", JunoConstants::kChorusRateIIHz},
+            {"chorusBothRate", JunoConstants::kChorusBothRateHz}};
+
+        for (const auto& rate : rates)
+        {
+            for (int model = 0; model < 3; ++model)
+            {
+                const auto id = modelId(rate.id, model);
+                auto* param   = cal.getParam(id);
+                expect(param != nullptr, "falta la entrada de calibracion " + id);
+                if (param != nullptr)
+                    expectWithinAbsoluteError(param->defaultValue, rate.value, 1.0e-6f,
+                                              id + " conserva el default actual");
+
+                expectWithinAbsoluteError(cal.getValueForModel(rate.id, model), rate.value, 1.0e-6f,
+                                          id + " resuelve el default actual");
+            }
+        }
+
+        // Prueba de contrato: el 106 y el 6/60 pueden llevar juegos distintos.
+        cal.setValue("chorusLfoRateII_J106", 0.863f, false);
+        cal.setValue("chorusBothRate_J106", 9.75f, false);
+
+        expectWithinAbsoluteError(cal.getValueForModel("chorusLfoRateII", 2), 0.863f, 1.0e-6f,
+                                  "el 106 usa su propia tasa de coro II");
+        expectWithinAbsoluteError(cal.getValueForModel("chorusBothRate", 2), 9.75f, 1.0e-6f,
+                                  "el 106 usa su propia tasa de coro I+II");
+
+        for (int model : {0, 1})
+        {
+            expectWithinAbsoluteError(cal.getValueForModel("chorusLfoRateII", model),
+                                      JunoConstants::kChorusRateIIHz, 1.0e-6f,
+                                      "el 6/60 conserva 0.842 Hz");
+            expectWithinAbsoluteError(cal.getValueForModel("chorusBothRate", model),
+                                      JunoConstants::kChorusBothRateHz, 1.0e-6f,
+                                      "el 6/60 conserva 7.85 Hz");
+        }
     }
 };
 
