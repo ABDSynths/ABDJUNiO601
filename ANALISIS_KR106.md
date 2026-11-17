@@ -89,7 +89,7 @@ De acuerdo con las prioridades de fidelidad máxima al **Juno-106** original y t
 4. **Curva Exponencial de VCA:** Mapearemos las envolventes a través de la tabla de hardware **`kVCATableHW`**, dándole el comportamiento de atenuación abrupto al final del decaimiento.
 
 ### D. Chorus BBD
-1. **LFO y Retardos:** Cambiaremos el LFO a triangular para los modos I y II. Fijaremos el retardo central en **3.30 ms** para ambos modos y regularemos los swings a ±2.13 ms (I) y ±1.71 ms (II) (corrigiendo nuestro Chorus II actual a 6.4ms).
+1. **LFO y Retardos:** Cambiaremos el LFO a triangular para los modos I y II. Fijaremos el retardo central en **3.30 ms** para los tres modos (I, II e I+II) y regularemos los swings a ±2.13 ms (I) y ±1.71 ms (II) (el Chorus II partía de 6.4 ms).
 2. **Ganancias y Filtro BBD:** Implementaremos el sumador de mezcla inversor original (`0.863 * dry + 1.257 * wet`) y los filtros biquad activos pre/post de 9.6 kHz del BBD.
 3. **Pérdida CTE y clicks:** Modelaremos la pérdida de eficiencia del BBD, clicks de turnaround y resonancia `ClickRing` a 30Hz.
 
