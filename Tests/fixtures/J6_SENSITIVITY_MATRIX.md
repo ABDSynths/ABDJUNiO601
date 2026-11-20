@@ -92,16 +92,16 @@ falla, y corrida sin declarar también.
 Cada fila devuelve `Outcome` y falla con el valor medido en el mensaje, para que
 el log diga cuánto se movió (o cuánto no).
 
-| Fila | Variantes | Qué se exige | Fichero |
+| Fila | Variantes | Qué se exige | Función |
 |---|---|---|---|
-| `hpf` | HPF 0,00 / 0,34 / 0,67 / 1,00, VCF 0,3 | `centroid` estrictamente creciente (escalones 0→1→2→3) | `Juno6SensitivityTests.cpp:182-231` |
-| `hpf` | HPF 0,34 frente a 0,66 | mismo escalón (1), fracción 0,02 frente a 0,98: `centroid` sube | ídem |
-| `sub` | nivel 0 / 0,4 / 0,8 | banda de 130,8 Hz y RMS estrictamente crecientes; energía <110 Hz sube de 0 a 0,8; 261,6 Hz cambia < 50 % | `:236-278` |
-| `pwm` | profundidad 0 / 0,5 / 1,0 en MAN | los tres `centroid` distintos (≥ 0,1 %) | `:281-311` |
-| `pwm_mode` | LFO / MAN / ENV con profundidad 0,75 | cada par distinto en `zcr` o `centroid` (≥ 0,1 %) | `:315-353` |
-| `chorus` | 0 / I / II, ventana 1,5 s | cada par distinto (≥ 0,1 %); RMS y `zcr` estrictamente crecientes y `centroid` estrictamente decreciente | `:356-407` |
-| `pulse` | sierra sola frente a pulso solo, PWM 0 | `zcr` del pulso > el de la sierra; `centroid` distinto | `:410-438` |
-| `range` | notas 48 / 60 / 72 × 16' / 8' / 4' | `f0` por autocorrelación a ±5 cents del temperado; cada rango una octava | `Juno6SensitivityTests.cpp` (`fundamentalHz`) |
+| `hpf` | HPF 0,00 / 0,34 / 0,67 / 1,00, VCF 0,3 | `centroid` estrictamente creciente (escalones 0→1→2→3) | `checkHpf` |
+| `hpf` | HPF 0,34 frente a 0,66 | mismo escalón (1), fracción 0,02 frente a 0,98: `centroid` sube | `checkHpf` |
+| `sub` | nivel 0 / 0,4 / 0,8 | banda de 130,8 Hz y RMS estrictamente crecientes; energía <110 Hz sube de 0 a 0,8; 261,6 Hz cambia < 50 % | `checkSub` |
+| `pwm` | profundidad 0 / 0,5 / 1,0 en MAN | los tres `centroid` distintos (≥ 0,1 %) | `checkPwmMan` |
+| `pwm_mode` | LFO / MAN / ENV con profundidad 0,75 | cada par distinto en `zcr` o `centroid` (≥ 0,1 %) | `checkPwmMode` |
+| `chorus` | 0 / I / II, ventana 1,5 s | cada par distinto (≥ 0,1 %); RMS y `zcr` estrictamente crecientes y `centroid` estrictamente decreciente | `checkChorus` |
+| `pulse` | sierra sola frente a pulso solo, PWM 0 | `zcr` del pulso > el de la sierra; `centroid` distinto | `checkPulse` |
+| `range` | notas 48 / 60 / 72 × 16' / 8' / 4' | `f0` por autocorrelación a ±5 cents del temperado; cada rango una octava | `fundamentalHz` (guarda en `runTest`) |
 
 El umbral de 0,1 % (`kDistinct`) no es una tolerancia de fidelidad: los renders
 son deterministas y una variante que no cambia el control da el mismo valor bit

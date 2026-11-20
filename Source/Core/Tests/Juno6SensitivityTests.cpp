@@ -1107,19 +1107,31 @@ public:
             expect(presence(before, kNotes[0], 0.35, kWindow) > 0.0,
                    "la fundamental de la nota 58 suena en el acorde");
 
-            // Séptima tecla con las seis puertas activas: no hay voz 7 y tampoco
-            // se roba ninguna de las que suenan.
+            // Séptima tecla con las seis puertas activas: se descarta y no roba
+            // ninguna de las que suenan. La prueba es acustica: la fundamental de
+            // la septima no aparece en la mezcla.
             rig.engine.noteOn(1, 51, 0.8f);
 
             std::vector<float> after;
             rig.render(after, (int)(RenderRig::kSampleRate * 0.3));
 
-            expectEquals(rig.engine.getVoiceManager().getActiveVoiceCount(), 6,
-                         "la septima nota con las seis puertas activas no crea voz 7");
+            const double discardedNote = presence(after, 51, 0.05, kWindow);
+            const double discardedRef  = presence(after, kNotes[0], 0.05, kWindow);
+
+            expect(discardedNote < 0.05 * discardedRef,
+                   "la septima tecla no suena con las seis puertas ocupadas: " + num(discardedNote, 4) + " frente a " + num(discardedRef, 4));
+
+            // Los cocientes se acumulan para que el registro deje el margen
+            // real de cada voz frente al umbral de robo, no solo el veredicto.
+            juce::String ratios;
+            double minRatio = 1.0e9;
 
             for (const int note : kNotes)
             {
                 const double ratio = presence(after, note, 0.05, kWindow) / juce::jmax(1.0e-12, presence(before, note, 0.35, kWindow));
+
+                minRatio = juce::jmin(minRatio, ratio);
+                ratios << (ratios.isEmpty() ? "" : ",") << note << "=" << num(ratio, 3);
 
                 expect(ratio > 0.5,
                        "la nota " + juce::String(note) + " no se roba: " + num(ratio, 2));
@@ -1136,11 +1148,151 @@ public:
             // Misma ventana que en `after`: la magnitud Goertzel escala con la
             // longitud de la ventana, así que comparar longitudes distintas no
             // diría nada.
-            expect(presence(tail, kNotes[0], 0.05, kWindow) < 0.2 * presence(after, kNotes[0], 0.05, kWindow),
+            const double noteOffRatio = presence(tail, kNotes[0], 0.05, kWindow) / juce::jmax(1.0e-12, presence(after, kNotes[0], 0.05, kWindow));
+
+            expect(noteOffRatio < 0.2,
                    "el note-off apaga la nota soltada");
 
-            expectEquals(rig.engine.getVoiceManager().getActiveVoiceCount(), 5,
-                         "el note-off devuelve la voz al pool");
+            // Una sola linea con los seis cocientes de robo y el del note-off:
+            // el margen frente a 0,5/0,2 queda en el registro sin recompilar.
+            logMessage("SENS_POLY," + ratios + ",noteoff=" + num(noteOffRatio, 3) + ",minrobo=" + num(minRatio, 3) + ",umbrales=0.5/0.2");
+
+            // El note-off devuelve la voz al pool. La prueba es audible y no
+            // depende del asignador: terminados los seis releases el motor queda
+            // en silencio y seis teclas nuevas tienen que sonar las seis. Con la
+            // politica no-steal, una voz que no hubiera vuelto al pool dejaria
+            // muda a la ultima tecla.
+            for (const int note : kNotes)
+            {
+                if (note != kNotes[0])
+                    rig.engine.noteOff(1, note, 0.0f);
+            }
+
+            std::vector<float> silence;
+            rig.render(silence, (int)(RenderRig::kSampleRate * 0.25));
+
+            // Guarda de la medida: si el release no hubiera terminado, el residuo
+            // del acorde contaminaria la toma siguiente.
+            const double residual = presence(silence, kNotes[1], 0.05, kWindow);
+
+            expect(residual < 0.05 * presence(after, kNotes[1], 0.05, kWindow),
+                   "los seis releases terminan en silencio: " + num(residual, 4));
+
+            static constexpr int kNewNotes[] = {70, 72, 74, 76, 78, 80};
+
+            for (const int note : kNewNotes)
+                rig.engine.noteOn(1, note, 0.8f);
+
+            std::vector<float> fresh;
+            rig.render(fresh, (int)(RenderRig::kSampleRate * 0.6));
+
+            double freshSum = 0.0;
+
+            for (const int note : kNewNotes)
+                freshSum += presence(fresh, note, 0.35, kWindow);
+
+            const double freshReference = freshSum / (double)(int)juce::numElementsInArray(kNewNotes);
+
+            for (const int note : kNewNotes)
+            {
+                const double level = presence(fresh, note, 0.35, kWindow);
+
+                expect(level > 0.2 * freshReference,
+                       "la tecla nueva " + juce::String(note) + " suena tras los releases: " + num(level, 4) + " frente a " + num(freshReference, 4));
+            }
+
+            // Robo de una voz en release: con las cinco puertas sostenidas y una
+            // voz apagandose, la tecla nueva no tiene voz libre y tiene que ocupar
+            // la que se esta apagando, no una de las que siguen pulsadas.
+            {
+                RenderRig stealRig;
+                stealRig.setModel(0);
+                neutral(stealRig.params);
+                stealRig.params.numVoices = 6;
+                stealRig.params.release   = 0.6f; // release larga: la voz robada aun suena al pulsar la nueva
+
+                for (const int note : kNotes)
+                    stealRig.engine.noteOn(1, note, 0.8f);
+
+                // El sustain del acorde se mide y se lee: es la referencia de las
+                // tomas siguientes y guarda que las seis voces suenan de verdad
+                // antes de soltar una.
+                std::vector<float> sustain;
+                stealRig.render(sustain, (int)(RenderRig::kSampleRate * 0.6));
+
+                double sustainSum = 0.0;
+                double sustainMin = 1.0e9;
+
+                for (const int note : kNotes)
+                {
+                    const double level = presence(sustain, note, 0.35, kWindow);
+                    sustainSum += level;
+                    sustainMin = juce::jmin(sustainMin, level);
+                }
+
+                const double sustainReference = sustainSum / (double)(int)juce::numElementsInArray(kNotes);
+
+                expect(sustainMin > 0.2 * sustainReference,
+                       "las seis voces suenan en el sustain antes del robo: " + num(sustainMin, 4) + " frente a " + num(sustainReference, 4));
+
+                // La nota 58 suelta el gate pero sigue sonando: la ventana de
+                // medida cae dentro del release de 0,6 s.
+                stealRig.engine.noteOff(1, kNotes[0], 0.0f);
+
+                std::vector<float> releasing;
+                stealRig.render(releasing, (int)(RenderRig::kSampleRate * 0.2));
+
+                const double releasedNote = presence(releasing, kNotes[0], 0.0, kWindow);
+                const double releasedRef  = presence(releasing, kNotes[1], 0.0, kWindow);
+
+                expect(releasedNote > 0.2 * releasedRef,
+                       "la voz robada sigue sonando en release antes del robo: " + num(releasedNote, 4) + " frente a " + num(releasedRef, 4));
+
+                // Nota 65 con las cinco puertas sostenidas y la voz 58 en release:
+                // la unica voz sin gate es la que se apaga, asi que el robo recae
+                // en ella.
+                stealRig.engine.noteOn(1, 65, 0.8f);
+
+                std::vector<float> stolen;
+                stealRig.render(stolen, (int)(RenderRig::kSampleRate * 0.2));
+
+                // Lectura espectral del robo: la nota nueva aparece y, de las seis,
+                // cae exactamente una. El test no dice cual, asi que el invariante
+                // sobrevive a un cambio de criterio del asignador (la mas antigua,
+                // la mas grave, la que se esta apagando).
+                double heardSum = 0.0;
+
+                for (const int note : kNotes)
+                    heardSum += presence(stolen, note, 0.0, kWindow);
+
+                const double heardReference = heardSum / (double)(int)juce::numElementsInArray(kNotes);
+                const double newVoice       = presence(stolen, 65, 0.0, kWindow);
+
+                expect(newVoice > 0.2 * heardReference,
+                       "la fundamental de la nota nueva aparece tras el robo: " + num(newVoice, 4) + " frente a " + num(heardReference, 4));
+
+                int fallen   = 0;
+                int standing = 0;
+                juce::String swings;
+
+                for (const int note : kNotes)
+                {
+                    const double ratio = presence(stolen, note, 0.0, kWindow) / juce::jmax(1.0e-12, presence(releasing, note, 0.0, kWindow));
+
+                    if (ratio < 0.2)
+                        ++fallen;
+                    else if (ratio > 0.5)
+                        ++standing;
+
+                    swings << (swings.isEmpty() ? "" : ",") << note << "=" << num(ratio, 3);
+                }
+
+                expectEquals(fallen, 1,
+                             "tras el robo cae exactamente una de las seis voces: " + swings);
+
+                expect(standing + fallen == (int)juce::numElementsInArray(kNotes),
+                       "ninguna de las seis queda en la zona ambigua 0,2-0,5: " + swings);
+            }
         }
 
         // Clics/zipper: note-on, note-off y cambios de chorus/VCF.
