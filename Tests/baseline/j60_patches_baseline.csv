@@ -1,3 +1,6 @@
+# Derived from Tests/fixtures/Juno60.csv (junox, GPL-3.0): the 56 Juno-60 factory patches.
+# Source: https://github.com/dzannotti/junox/blob/master/patches/Juno60.csv
+# Measured by Juno60PatchBenchTests in the Juno-60 model; see Tests/baseline/README.md.
 number,name,rms,peak,zcr,centroid
 11,Strings 1,0.02140619,0.02657308,1261.111,2822.525
 12,Strings 2,0.02332006,0.03871569,1088.889,2788.211

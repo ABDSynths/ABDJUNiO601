@@ -1,3 +1,4 @@
+#include "../BuildVersion.h"
 #include "../FactoryPresets.h"
 #include "../JunoEngine.h"
 #include "../JunoProtocol.h"
@@ -15,6 +16,8 @@
 #include <vector>
 
 #include "BaselineCoverage.h"
+#include "BaselineManifest.h"
+#include "RenderRig.h"
 #include "StrictCsv.h"
 #include "TestRepoFile.h"
 
@@ -43,9 +46,12 @@
  * linea base que el banco del 60, pero mapea los 44 parametros del formato de
  * KR-106. Linea base: `Tests/baseline/j106_kr_patches_baseline.csv`.
  *
- * Juno6PatchBenchTests — 10 patches sinteticos propios del Juno-6 en
- * `Tests/fixtures/Juno6.csv`: banco curado de HPF continuo, sub y chorus, con
- * sierra fija y sin PWM. No depende de ningun volcado externo. Linea base:
+ * Juno6PatchBenchTests — 14 patches sinteticos propios del Juno-6 en
+ * `Tests/fixtures/Juno6.csv`: diez filas de HPF continuo, sub y chorus, y
+ * cuatro de PWM y pulso. El test compara el CSV contra un contrato literal
+ * (los diez valores de HPF con su escalon, banda de fraccion, sub y chorus,
+ * mas el contorno PWM/pulso); no deduce las guardas del CSV. No depende de
+ * ningun volcado externo. Linea base:
  * `Tests/baseline/j6_patches_baseline.csv`.
  *
  * Juno6FromJ60PatchBenchTests — material real para el 6: los 56 patches de
@@ -67,189 +73,20 @@
  *   2) copiar las lineas "BASELINE," a Tests/baseline/render_baseline.csv, las
  *      "J60PATCH," a Tests/baseline/j60_patches_baseline.csv, las "J106PATCH,"
  *      a Tests/baseline/j106_patches_baseline.csv, las "J106KRPATCH," a
- *      Tests/baseline/j106_kr_patches_baseline.csv y las "J6PATCH," a
- *      Tests/baseline/j6_patches_baseline.csv (sin el prefijo);
+ *      Tests/baseline/j106_kr_patches_baseline.csv, las "J6PATCH," a
+ *      Tests/baseline/j6_patches_baseline.csv y las "J6FROMJ60PATCH," a
+ *      Tests/baseline/j6_from_j60_patches_baseline.csv (sin el prefijo);
  *   3) volver a ejecutar: ahora compara y falla si algo se mueve.
+ *
+ * Todos los bancos de patches comparten el mismo formato: `rms,peak,zcr,centroid`
+ * tras la clave. `impulse` (subida relativa de 70-80 ms sobre 10-20 ms) queda
+ * fuera a proposito: en el banco del 6 sale ~4 en las 70 filas, asi que no separa
+ * patches y solo ensancharia la tolerancia (ver `brainstorm.md` 2). El banco de
+ * escenarios si lo compara en su propia linea base.
  */
 
 namespace
 {
-
-struct Fingerprint
-{
-    double rms         = 0.0;
-    double rmsThird[3] = {0.0, 0.0, 0.0};
-    double peak        = 0.0; // pico en regimen (despues del arranque)
-    double impulse     = 0.0; // pico del arranque: mide el impulso DC (F7)
-    double zcr         = 0.0;
-    double centroid    = 0.0;
-    // Centroide por tercios solo para detectar escenarios muertos: el promedio
-    // de toda la tirada puede cancelar una modulacion periodica (2,lfo).
-    double centroidThird[3] = {0.0, 0.0, 0.0};
-};
-
-/** Motor completo sin JUCE audio: misma ruta que un bloque del plugin. */
-struct RenderRig
-{
-    static constexpr int kBlock          = 512;
-    static constexpr double kSampleRate  = 48000.0;
-    static constexpr double kSeconds     = 1.5;
-    static constexpr double kPatchSecond = 0.9; // banco de patches: mas corto que kSeconds
-
-    JunoEngine engine;
-    SynthParams params;
-
-    RenderRig()
-    {
-        engine.prepare(kSampleRate, kBlock);
-
-        // Base comun: una nota, sin arp, sin eco, para que la huella hable del
-        // sintetizador y no de los efectos.
-        params.arpEnabled      = false;
-        params.modelArp        = 2; // arp apagado en los tres builds
-        params.delayEnabled    = false;
-        params.delayEchoVol    = 0.0f;
-        params.delayReverbVol  = 0.0f;
-        params.numVoices       = 6;
-        params.sawOn           = true;
-        params.pulseOn         = true;
-        params.subOscLevel     = 0.0f;
-        params.noiseLevel      = 0.0f;
-        params.attack          = 0.005f;
-        params.decay           = 0.35f;
-        params.sustain         = 0.7f;
-        params.release         = 0.25f;
-        params.vcfFreq         = 0.8f;
-        params.resonance       = 0.15f;
-        params.envAmount       = 0.4f;
-        params.chorusMode      = 0;
-        params.velocitySens    = 0.0f;
-        params.aftertouchToVCF = 0.0f;
-        // -12 dB de recorte: el rig no carga el fichero de calibracion, y en el
-        // plugin el nivel final lo pone masterOutputGain desde ahi. Con 1.0 el
-        // motor entrega picos de ~4.0 (cabeza para 6 voces) y la huella no
-        // podria afirmar nada sobre recorte.
-        params.masterVolume = 0.25f;
-    }
-
-    /** Fija el modelo con la misma numeracion que getValueForModel: 0=J6, 1=J60, 2=J106. */
-    void setModel(int model)
-    {
-        params.modelDCO    = model;
-        params.modelHPF    = model;
-        params.modelVCF    = model;
-        params.modelADSR   = model;
-        params.modelChorus = model;
-        params.modelPoly   = model;
-        params.modelPorta  = model;
-        params.modelUnison = model;
-        params.modelArp    = 2; // apagado: la huella mide el sintetizador, no el arp
-    }
-
-    /** `lfoTrig` es el switch AUTO/MAN del 6/60 (pulsador momentaneo en el 106). */
-    void render(std::vector<float>& out, int numSamples, bool lfoTrig = false)
-    {
-        juce::AudioBuffer<float> buffer(2, kBlock);
-        out.clear();
-        out.reserve((size_t)numSamples);
-
-        int remaining = numSamples;
-        while (remaining > 0)
-        {
-            const int n = juce::jmin(kBlock, remaining);
-            buffer.clear();
-            engine.process(params, buffer, n, lfoTrig);
-
-            for (int i = 0; i < n; ++i)
-                out.push_back(0.5f * (buffer.getSample(0, i) + buffer.getSample(1, i)));
-
-            remaining -= n;
-        }
-    }
-};
-
-double spectralCentroid(const std::vector<float>& x, int start, int count)
-{
-    if (count <= 0)
-        return 0.0;
-
-    static const double kProbe[8] = {100.0, 200.0, 400.0, 800.0,
-                                     1600.0, 3200.0, 6400.0, 12000.0};
-    double energy                 = 0.0;
-    double wsum                   = 0.0;
-    const int end                 = juce::jmin((int)x.size(), start + count);
-
-    for (int p = 0; p < 8; ++p)
-    {
-        const double w     = 2.0 * juce::MathConstants<double>::pi * kProbe[p] / RenderRig::kSampleRate;
-        const double coeff = 2.0 * std::cos(w);
-        double q1 = 0.0, q2 = 0.0;
-
-        for (int i = start; i < end; ++i)
-        {
-            const double s  = (double)x[(size_t)i];
-            const double q0 = coeff * q1 - q2 + s;
-            q2              = q1;
-            q1              = q0;
-        }
-
-        const double mag = q1 * q1 + q2 * q2 - coeff * q1 * q2;
-        if (mag > 0.0)
-        {
-            energy += mag;
-            wsum += mag * kProbe[p];
-        }
-    }
-
-    return energy > 0.0 ? wsum / energy : 0.0;
-}
-
-/** `seconds` es la duracion real de `x`: el zcr se normaliza por tiempo.
- *  `includeThirdCentroids` solo lo usa la invariante de escenarios; los bancos
- *  de patches no pagan el coste de tres centroides adicionales por fila. */
-Fingerprint measure(const std::vector<float>& x, double seconds, bool includeThirdCentroids = false)
-{
-    Fingerprint f;
-    if (x.empty()) return f;
-
-    const int n          = (int)x.size();
-    const int third      = n / 3;
-    double accAll        = 0.0;
-    double accThird[3]   = {0.0, 0.0, 0.0};
-    int zc               = 0;
-    const int impulseEnd = (int)(0.1 * RenderRig::kSampleRate);
-
-    for (int i = 0; i < n; ++i)
-    {
-        const double s = (double)x[(size_t)i];
-        accAll += s * s;
-        // El arranque lleva el impulso DC que se suma DESPUES del volumen
-        // maestro (F7 del informe): se mide aparte para no tapar el nivel real.
-        if (i < impulseEnd)
-            f.impulse = juce::jmax(f.impulse, std::abs(s));
-        else
-            f.peak = juce::jmax(f.peak, std::abs(s));
-        const int t = juce::jmin(2, (third > 0) ? i / third : 0);
-        if (i > 0 && ((x[(size_t)i - 1] < 0.0f) != (x[(size_t)i] < 0.0f)))
-            ++zc;
-
-        accThird[t] += s * s;
-    }
-
-    f.rms = std::sqrt(accAll / (double)n);
-    for (int t = 0; t < 3; ++t)
-    {
-        const int cnt = (t < 2) ? third : juce::jmax(1, n - 2 * third);
-        f.rmsThird[t] = std::sqrt(accThird[t] / (double)juce::jmax(1, cnt));
-        if (includeThirdCentroids)
-            f.centroidThird[t] = spectralCentroid(x, t * third, cnt);
-    }
-
-    f.zcr      = (double)zc / juce::jmax(1.0e-9, seconds);
-    f.centroid = spectralCentroid(x, 0, n);
-
-    return f;
-}
 
 struct Scenario
 {
@@ -308,28 +145,41 @@ const Scenario kScenarios[] = {
     {"chorusBoth", &setupChorusBoth},
 };
 
-// Un escenario muerto da 0,00 % exacto: el rig es determinista y no comparte
-// estado entre escenarios. El centroide por tercios es continuo (no tiene la
-// cuantizacion de un cruce) y el minimo medido de los 21 casos es 4,52 %
-// (modelo 2, pwm_env): el umbral kMinimumDriftPercent = 0,5 % deja 9,0x de
-// margen y sigue detectando un escenario que no hace nada. No se pide que el
-// escenario sea el correcto (de eso va la linea base), solo que haga algo.
-constexpr double kMinimumDriftPercent = 0.5;
+// Banda de deriva por fila: la linea base guarda, en cada fila de escenario, el
+// minimo y el maximo en % de su distancia a `init` al generarla, con un 10 % de
+// holgura a cada lado. Un umbral global solo veia el escenario muerto (0,00 %);
+// con banda se ve tambien la regresion parcial, que deja el escenario vivo pero
+// movido. Un escenario muerto da 0,00 % exacto porque el rig no comparte estado
+// (el bucle lo comprueba con un segundo render), y el centroide por tercios es
+// continuo, sin la cuantizacion de un cruce. El test imprime cada par en
+// `DRIFT,`, el mas flojo en `DRIFT_MIN,` y el que va mas justo de banda en
+// `DRIFT_BAND,` (3 modelos x 7 escenarios). Que el escenario sea el correcto lo
+// dice la linea base.
+constexpr double kDriftBandPercent = 10.0;
 
-/** Renderiza un escenario: `setup` nulo es el init (los valores base del rig). */
+/** Escenario del banco de render: el init es `setup` nulo. */
 Fingerprint renderScenario(int model, void (*setup)(SynthParams&))
 {
-    RenderRig rig;
-    rig.setModel(model);
-    if (setup != nullptr)
-        setup(rig.params);
+    return renderFingerprint(model, setup, RenderRig::kSeconds, true);
+}
 
-    rig.engine.noteOn(1, 60, 0.8f);
+/** Configuracion de generacion que declara el manifiesto, con los valores del rig.
+    Un solo sitio para nota, velocidad y nivel: si el rig cambia, el contrato cambia. */
+test_support::GenerationConfig generationConfig(double seconds, std::initializer_list<int> models)
+{
+    test_support::GenerationConfig config;
+    config.sampleRate   = RenderRig::kSampleRate;
+    config.blockSize    = RenderRig::kBlock;
+    config.seconds      = seconds;
+    config.note         = RenderRig::kNote;
+    config.velocity     = RenderRig::kVelocity;
+    config.masterVolume = RenderRig::kMasterVolume;
+    config.buildVersion = juce::String(JUNO_BUILD_VERSION).trim();
 
-    const int numSamples = (int)(RenderRig::kSampleRate * RenderRig::kSeconds);
-    std::vector<float> audio;
-    rig.render(audio, numSamples);
-    return measure(audio, RenderRig::kSeconds, true);
+    for (int model : models)
+        config.models.add(model);
+
+    return config;
 }
 
 /** Cambio de la huella `f` respecto a `reference`, en %, por el tercio de
@@ -346,6 +196,26 @@ double driftPercent(const Fingerprint& reference, const Fingerprint& f)
     return drift * 100.0;
 }
 
+/** Primer campo que cambia entre dos huellas, o vacio si son identicas bit a
+    bit. El render no comparte estado, asi que repetirlo tiene que dar lo mismo;
+    el nombre del campo es lo que hace util el mensaje cuando deja de serlo. */
+juce::String firstFingerprintDifference(const Fingerprint& a, const Fingerprint& b)
+{
+    if (a.rms != b.rms) return "rms";
+    if (a.peak != b.peak) return "pico";
+    if (a.impulse != b.impulse) return "impulso";
+    if (a.zcr != b.zcr) return "cruces por cero";
+    if (a.centroid != b.centroid) return "centroide";
+
+    for (int t = 0; t < 3; ++t)
+    {
+        if (a.rmsThird[t] != b.rmsThird[t]) return "rms del tercio " + juce::String(t + 1);
+        if (a.centroidThird[t] != b.centroidThird[t]) return "centroide del tercio " + juce::String(t + 1);
+    }
+
+    return {};
+}
+
 using test_support::findRepoFile;
 
 /** Fallo de fixture ausente: nombra la RAIZ del repo, no el cwd. */
@@ -355,65 +225,13 @@ juce::String missingFixtureMessage(const juce::String& relativePath)
     return "no se encontro " + relativePath + (root.valid() ? " bajo la raiz " + root.dir.getFullPathName() : juce::String(": no hay raiz de repo (define JUNO_REPO_ROOT o deja la marca .repo-root)"));
 }
 
-/** Resultado de cargar un fixture: distingue "no esta" de "esta y no vale".
+/** Que debe hacer un banco con el fixture que pidio.
 
-    Esa diferencia es la que decide cada banco: un fichero ausente se puede
-    omitir con `JUNO_ALLOW_MISSING_FIXTURES=1`, pero uno que existe y no valida
-    tiene que fallar. Un solo sitio clasifica y los tres bancos deciden igual,
-    en vez de que cada uno deduzca "ausente" del texto del error.
+    `Malformed` (existe y no valida) falla siempre: no mira
+    `JUNO_ALLOW_MISSING_FIXTURES`, asi que el flag no puede tapar un fichero
+    roto. La ausencia (`Missing`, que si depende del flag) la resuelve
+    `requireFile`.
 */
-struct FixtureLoadResult
-{
-    std::vector<juce::StringArray> rows;
-    juce::StringArray headers;
-    std::vector<int> lineNumbers;
-    juce::String error;
-    bool fileMissing = false;
-
-    bool ok() const { return !fileMissing && error.isEmpty(); }
-};
-
-test_support::StrictCsvSpec fixtureSpec(int columns, int indexColumn, const juce::String& label)
-{
-    test_support::StrictCsvSpec spec;
-    spec.expectedColumns = columns;
-    spec.indexColumn     = indexColumn;
-    spec.label           = label;
-    return spec;
-}
-
-/** Lee un fixture con el lector estricto y clasifica el resultado.
-
-    Deja en `error` el motivo cuando el fichero esta mal formado, y marca
-    `fileMissing` cuando no existe (con el aviso anclado a la raiz del repo).
-    Es el unico sitio que resuelve la existencia: antes cada loader lo
-    comprobaba y los bancos lo volvian a comprobar.
-*/
-FixtureLoadResult readFixtureCsv(const juce::File& file,
-                                 const juce::String& missingLabel,
-                                 const test_support::StrictCsvSpec& spec)
-{
-    FixtureLoadResult result;
-
-    if (!file.existsAsFile())
-    {
-        result.fileMissing = true;
-        result.error       = missingFixtureMessage(missingLabel);
-        return result;
-    }
-
-    const auto csv     = test_support::readStrictCsv(file, spec);
-    result.headers     = csv.headers;
-    result.lineNumbers = csv.lineNumbers;
-    result.error       = csv.error;
-
-    if (csv.ok())
-        result.rows = csv.rows;
-
-    return result;
-}
-
-/** Que debe hacer un banco con lo que devolvio `readFixtureCsv`. */
 enum class FixtureGate
 {
     Run,
@@ -421,36 +239,38 @@ enum class FixtureGate
     Malformed
 };
 
-/**
-    Un fixture que EXISTE pero no valida es `Malformed` y falla siempre: la rama
-    no mira `JUNO_ALLOW_MISSING_FIXTURES`, asi que el flag no puede tapar un
-    fichero roto. La ausencia (que si depende del flag) la resuelve
-    `requireRepoFile`.
+/** Resultado de cargar un fixture: distingue "no esta" de "esta y no vale".
+
+    Esa diferencia es la que decide cada banco: un fichero ausente se puede
+    omitir con `JUNO_ALLOW_MISSING_FIXTURES=1`, pero uno que existe y no valida
+    tiene que fallar. Solo `loadPatchFixture` lo rellena, y las filas solo llegan
+    cuando el contrato entero paso (`gate == Run`): no hay que acordarse de
+    vaciarlas.
 */
-FixtureGate fixtureLoadGate(const FixtureLoadResult& load)
+struct FixtureLoadResult
 {
-    if (load.fileMissing)
-        return FixtureGate::Missing;
+    std::vector<juce::StringArray> rows;
+    juce::String error;
+    FixtureGate gate = FixtureGate::Run;
+};
 
-    if (!load.error.isEmpty())
-        return FixtureGate::Malformed;
-
-    return FixtureGate::Run;
+/** Directorio de trabajo de los tests que copian fixtures: %TEMP%, nunca el
+    repo. El subdirectorio se crea si no esta. */
+juce::File tempFixtureDir(const juce::String& leafName)
+{
+    auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                   .getChildFile("ABDJUNiO601_" + leafName);
+    dir.createDirectory();
+    return dir;
 }
 
-juce::File j60PatchCsvFile()
+/** Escribe `text` en `tempFixtureDir(leafName)/fileName` y devuelve el fichero. */
+juce::File tempFixtureCsv(const juce::String& leafName, const juce::String& fileName,
+                          const juce::String& text)
 {
-    return findRepoFile("Tests/fixtures/Juno60.csv");
-}
-
-juce::File j106KrPatchCsvFile()
-{
-    return findRepoFile("Tests/fixtures/KR106_J106.csv");
-}
-
-juce::File j6PatchCsvFile()
-{
-    return findRepoFile("Tests/fixtures/Juno6.csv");
+    const auto file = tempFixtureDir(leafName).getChildFile(fileName);
+    file.replaceWithText(text);
+    return file;
 }
 
 /**
@@ -500,46 +320,52 @@ const char* const j60HeaderNames[cColumnCount] = {
     "Chorus"};
 
 /**
-    Contrato de cabecera del fixture del 60: las 28 etiquetas, en su orden.
+    Contrato de cabecera de un fixture: las `count` etiquetas, en su orden.
 
-    No basta con comprobar Number/Name/Chorus: `applyJ60Patch` lee las celdas por
-    POSICION (`c[cLfoRate]`, `c[cHpf]`, ...), asi que un CSV con dos columnas
-    intercambiadas o una mal etiquetada carga sin protestar y el banco entero
-    acaba midiendo otro patch. El orden de `j60HeaderNames` es el contrato del
-    mapeo (INFORME_AUDITORIA_J60_J6.md §11.4); aqui solo se aplica.
+    No basta con comprobar las columnas que usa el mapeo: todas las tablas se
+    leen por POSICION (`c[cLfoRate]`, `c[j6Hpf]`, ...), asi que un CSV con dos
+    columnas intercambiadas o una mal etiquetada carga sin protestar y el banco
+    entero acaba midiendo otro patch. Si el nombre aparece en el contrato pero
+    en otra columna, se dice, para no buscar el fallo a mano.
 
-    La comparacion es literal (mayusculas incluidas): la cabecera la genera otro
-    proyecto y no queremos que una diferencia de estilo pase por buena.
+    La comparacion no distingue mayusculas (y perdona espacios de sobra): las
+    cabeceras las generan otros proyectos y una diferencia de estilo no cambia
+    que columna es cual. El orden y el nombre si importan: eso es el contrato.
+    Lo usan los tres fixtures con su propia tabla de nombres.
 */
-bool validateJ60Header(const juce::StringArray& headers, juce::String& error)
+bool validateHeaderNames(const juce::StringArray& headers,
+                         const char* const* expected,
+                         int count,
+                         const juce::String& label,
+                         juce::String& error)
 {
-    if (headers.size() != cColumnCount)
+    if (headers.size() != count)
     {
-        error = "cabecera de " + juce::String(headers.size()) + " columnas, se esperaban " + juce::String(cColumnCount);
+        error = label + ": cabecera de " + juce::String(headers.size()) + " columnas, se esperaban " + juce::String(count);
         return false;
     }
 
-    for (int col = 0; col < cColumnCount; ++col)
+    for (int col = 0; col < count; ++col)
     {
-        const juce::String found    = headers[col].trim();
-        const juce::String expected = j60HeaderNames[col];
+        const juce::String found = headers[col].trim();
+        const juce::String want  = expected[col];
 
-        if (found == expected)
+        if (found.equalsIgnoreCase(want))
             continue;
 
         // Si el nombre existe en el contrato pero en otra columna, es un
         // reordenamiento: decirlo ahorra buscar el fallo a mano.
         int elsewhere = -1;
-        for (int k = 0; k < cColumnCount; ++k)
+        for (int k = 0; k < count; ++k)
         {
-            if (juce::String(j60HeaderNames[k]) == found)
+            if (juce::String(expected[k]).equalsIgnoreCase(found))
             {
                 elsewhere = k;
                 break;
             }
         }
 
-        error = "columna " + juce::String(col) + ": se esperaba '" + expected + "' y hay '" + found + "'";
+        error = label + ": columna " + juce::String(col) + ": se esperaba '" + want + "' y hay '" + found + "'";
 
         if (elsewhere >= 0)
             error += " (esa columna es la " + juce::String(elsewhere) + ")";
@@ -550,10 +376,239 @@ bool validateJ60Header(const juce::StringArray& headers, juce::String& error)
     return true;
 }
 
+/** Un fixture de patches, con lo que distingue a cada uno.
+
+    La ruta, la tabla de etiquetas (el contrato de la cabecera), el ancho y la
+    semantica de celda. Todo lo demas -existencia, lector estricto, orden de las
+    etiquetas- es identico en los tres y lo aplica `loadPatchFixture`. El indice
+    va en la columna 0 en los tres bancos, asi que no se declara.
+*/
+struct PatchFixture
+{
+    const char* path;
+    const char* const* headerNames;
+    int columns;
+    bool (*validateRow)(const juce::StringArray&, int, juce::String&);
+
+    juce::File file() const { return findRepoFile(path); }
+};
+
+/** Que lineas toca `editedFixtureCopy`; el resto del fichero queda intacto. */
+enum class FixtureEdit
+{
+    headerAndFirstRow,
+    firstRowOnly,
+    headerOnly
+};
+
+/** Copia el CSV real de un fixture aplicando `edit` a la cabecera y/o a la
+    primera fila de datos segun `mode`. Devuelve la copia en %TEMP%, nunca el
+    original. */
+juce::File editedFixtureCopy(juce::UnitTest& t, const PatchFixture& f,
+                             const juce::String& leafName, const juce::String& fileName,
+                             FixtureEdit mode,
+                             const std::function<void(juce::StringArray&)>& edit)
+{
+    juce::StringArray lines;
+    f.file().readLines(lines);
+
+    juce::StringArray copy;
+    bool headerSeen = false;
+    int editedRows  = 0;
+
+    for (const auto& line : lines)
+    {
+        const auto trimmed = line.trim();
+        if (trimmed.isEmpty() || trimmed.startsWith("#"))
+        {
+            copy.add(line);
+            continue;
+        }
+
+        juce::StringArray cells;
+        cells.addTokens(trimmed, ",", "\"");
+
+        if (cells.size() == f.columns && !headerSeen)
+        {
+            headerSeen = true; // esta es la cabecera
+
+            if (mode != FixtureEdit::firstRowOnly)
+                edit(cells);
+        }
+        else if (cells.size() == f.columns && editedRows == 0 && mode != FixtureEdit::headerOnly)
+        {
+            edit(cells);
+            ++editedRows;
+        }
+
+        copy.add(cells.joinIntoString(","));
+    }
+
+    t.expect(headerSeen, "se copio la cabecera");
+
+    if (mode != FixtureEdit::headerOnly)
+        t.expectEquals(editedRows, 1, "se retoco una sola fila de datos");
+
+    return tempFixtureCsv(leafName, fileName, copy.joinIntoString("\n"));
+}
+
+/** Carga un fixture de patches: un solo camino para los tres.
+
+    Primero la existencia (ausente / roto, el aviso anclado a la raiz del repo),
+    despues el lector estricto (`readStrictCsv`: ancho, indice unico, ninguna
+    fila ignorada), despues las etiquetas de la cabecera contra la tabla del
+    fixture y por ultimo la semantica de cada celda. Un fixture ausente o que no
+    valida no devuelve NUNCA filas: esa clasificacion es la unica que los bancos
+    miran.
+
+    `file` sustituye al fichero del repo para probar una copia (banco de
+    contrato) sin tocar el real; por defecto, la ruta del fixture.
+*/
+FixtureLoadResult loadPatchFixture(const PatchFixture& fixture,
+                                   const juce::File& file = {})
+{
+    const auto actual = (file == juce::File()) ? fixture.file() : file;
+    const auto shown  = juce::String(fixture.path);
+
+    FixtureLoadResult result;
+
+    if (!actual.existsAsFile())
+    {
+        result.gate  = FixtureGate::Missing;
+        result.error = missingFixtureMessage(shown);
+        return result;
+    }
+
+    test_support::StrictCsvSpec spec;
+    spec.expectedColumns = fixture.columns;
+    spec.label           = shown;
+
+    const auto csv = test_support::readStrictCsv(actual, spec);
+    result.error   = csv.error;
+
+    // Un solo sitio decide: si algo no vale, el fixture existe pero no sirve.
+    bool valid = csv.ok();
+
+    if (valid)
+        valid = validateHeaderNames(csv.headers, fixture.headerNames, fixture.columns, shown,
+                                    result.error);
+
+    for (size_t i = 0; valid && i < csv.rows.size(); ++i)
+        valid = fixture.validateRow(csv.rows[i], csv.lineNumbers[i], result.error);
+
+    if (!valid)
+    {
+        result.gate = FixtureGate::Malformed;
+        return result;
+    }
+
+    result.rows = csv.rows;
+    return result;
+}
+
+/** Numero finito completo (nada de "12abc" ni de ""): base de la validacion de filas. */
+bool parseFixtureFloat(const juce::String& text, float& value)
+{
+    const auto trimmed = text.trim();
+    if (trimmed.isEmpty()) return false;
+
+    const char* begin   = trimmed.toRawUTF8();
+    char* end           = nullptr;
+    const double parsed = std::strtod(begin, &end);
+    if (end == begin || *end != '\0' || !std::isfinite(parsed)) return false;
+
+    value = static_cast<float>(parsed);
+    return true;
+}
+
+/** Entero completo, sin decimales ni sufijos. */
+bool parseFixtureInt(const juce::String& text, int& value)
+{
+    const auto trimmed = text.trim();
+    if (trimmed.isEmpty()) return false;
+
+    const char* begin = trimmed.toRawUTF8();
+    char* end         = nullptr;
+    const long parsed = std::strtol(begin, &end, 10);
+    if (end == begin || *end != '\0' || parsed < (long)std::numeric_limits<int>::min() || parsed > (long)std::numeric_limits<int>::max())
+        return false;
+
+    value = static_cast<int>(parsed);
+    return true;
+}
+
 /** Los deslizadores del CSV van 0..10; el loader ya los valida sin acotarlos. */
 float slider10(const juce::String& s)
 {
     return s.getFloatValue() / 10.0f;
+}
+
+/** Una regla de celda: la columna, si su dominio es entero y los limites. */
+struct CellRule
+{
+    int column;
+    bool integer;
+    float min;
+    float max;
+};
+
+/** Valida una fila: las reglas de celda y despues el nombre, que es la
+    identidad del patch. El primer fallo deja el error con la linea y la
+    etiqueta de la columna. Es el mismo camino para los tres bancos; cada uno
+    declara su tabla y, si acaso, sus enumerados de texto aparte. */
+bool validateFixtureRow(const juce::StringArray& c, const juce::String& where,
+                        const char* const* names, const CellRule* rules, int ruleCount,
+                        int nameColumn, juce::String& error)
+{
+    const auto bound = [](float value) {
+        return juce::String(value, 0);
+    };
+
+    for (int i = 0; i < ruleCount; ++i)
+    {
+        const auto& rule = rules[i];
+        const auto name  = juce::String(names[rule.column]);
+        const auto range = bound(rule.min) + ".." + bound(rule.max);
+
+        if (rule.integer)
+        {
+            int value = 0;
+            if (!parseFixtureInt(c[rule.column], value))
+            {
+                error = where + name + " debe ser un entero " + range;
+                return false;
+            }
+
+            if ((float)value < rule.min || (float)value > rule.max)
+            {
+                error = where + name + " debe ser un entero " + range + ", hay " + juce::String(value);
+                return false;
+            }
+        }
+        else
+        {
+            float value = 0.0f;
+            if (!parseFixtureFloat(c[rule.column], value))
+            {
+                error = where + name + " debe ser un numero " + range;
+                return false;
+            }
+
+            if (value < rule.min || value > rule.max)
+            {
+                error = where + name + " debe estar en " + range + ", hay " + juce::String(value);
+                return false;
+            }
+        }
+    }
+
+    if (c[nameColumn].trim().isEmpty())
+    {
+        error = where + names[nameColumn] + " no puede estar vacio";
+        return false;
+    }
+
+    return true;
 }
 
 /**
@@ -634,7 +689,7 @@ float raw127(uint8_t v)
  * continuos: SW1 (rango/ondas/chorus) y SW2 (PWM/VCF/VCA/HPF) se decodifican
  * con JunoProtocol, la misma rutina que usa el importador. El 106 solo tiene
  * PWM LFO/MAN; chorusMode se deriva de chorus1/2. El patch de fabrica no
- * codifica LFO Trigger, asi que process() usa su valor por defecto.
+ * codifica LFO Trigger, asi que el rig llama al motor sin pulsador (AUTO).
  */
 void applyJ106Patch(SynthParams& p, const JunoPatch& patch)
 {
@@ -709,8 +764,8 @@ enum J106KrCol
  *  - 33..35: PWM Mode, polaridad del VCF y modo del VCA.
  *
  * El 106 no codifica el trigger del LFO en el patch: todos los patches de
- * fabrica de KR-106 traen `kLfoMode = 0` (AUTO), asi que process() usa su
- * valor por defecto. El switch de Sub no se puede leer con decodeSW1 porque
+ * fabrica de KR-106 traen `kLfoMode = 0` (AUTO), asi que el rig llama al
+ * motor sin pulsador (AUTO). El switch de Sub no se puede leer con decodeSW1 porque
  * esa rutina es la del protocolo SysEx de 18 bytes; aqui se aplica antes de
  * normalizar el nivel, que es lo que hace el decodificador de KR-106.
  */
@@ -750,30 +805,63 @@ void applyJ106KrPatch(SynthParams& p, const juce::StringArray& c)
     p.vcaMode     = c[j106KrVcaMode].getIntValue() != 0 ? 1 : 0;
 }
 
-/** Las filas del fixture de KR-106, sin comentarios ni cabecera.
+/** Cabecera exacta del fixture de KR-106: 27 etiquetas, en el orden del enum. */
+const char* const j106KrHeaderNames[j106KrColumnCount] = {
+    "index", "name", "lfo_rate", "lfo_delay", "lfo_to_dco", "pwm", "sub", "sub_switch",
+    "noise", "hpf", "vcf_freq", "resonance", "env_amount", "lfo_to_vcf", "kybd_tracking",
+    "vca_level", "attack", "decay", "sustain", "release", "pulse", "saw", "chorus",
+    "dco_range", "pwm_mode", "vcf_polarity", "vca_mode"};
 
-    Lector estricto (StrictCsv.h): una fila mal formada es un error, no un
-    `continue`. La existencia y la clasificacion (ausente / roto) las lleva
-    `readFixtureCsv`, igual que en el 60 y el 6. */
-FixtureLoadResult loadJ106KrPatchRows()
+/**
+    Semantica de una fila de KR-106, con los mismos criterios que el 60.
+
+    El mapeo limita con `jlimit` y convierte con `getIntValue()`, que devuelve 0
+    ante basura: una celda fuera de rango o no numerica acabaria midiendo un
+    patch que no esta en el fichero. Aqui se rechaza en vez de corregirla en
+    silencio.
+*/
+bool validateJ106KrRow(const juce::StringArray& c, int line, juce::String& error)
 {
-    const juce::String label = "Tests/fixtures/KR106_J106.csv";
+    const juce::String where = "KR106_J106.csv:" + juce::String(line) + ": ";
 
-    auto load = readFixtureCsv(j106KrPatchCsvFile(), label,
-                               fixtureSpec(j106KrColumnCount, j106KrIndex, label));
+    // Bytes 0..127, interruptores y escalonados del panel. El chorus llega a 3
+    // (I+II) y `applyJ106KrPatch` lo acota a 0..3, no a 2: una celda 3 es un
+    // patch valido y no se puede rechazar.
+    static const CellRule rules[] = {
+        {j106KrLfoRate, true, 0.0f, 127.0f},
+        {j106KrLfoDelay, true, 0.0f, 127.0f},
+        {j106KrLfoToDCO, true, 0.0f, 127.0f},
+        {j106KrPwm, true, 0.0f, 127.0f},
+        {j106KrSub, true, 0.0f, 127.0f},
+        {j106KrNoise, true, 0.0f, 127.0f},
+        {j106KrVcfFreq, true, 0.0f, 127.0f},
+        {j106KrResonance, true, 0.0f, 127.0f},
+        {j106KrEnvAmount, true, 0.0f, 127.0f},
+        {j106KrLfoToVCF, true, 0.0f, 127.0f},
+        {j106KrKybdTracking, true, 0.0f, 127.0f},
+        {j106KrVcaLevel, true, 0.0f, 127.0f},
+        {j106KrAttack, true, 0.0f, 127.0f},
+        {j106KrDecay, true, 0.0f, 127.0f},
+        {j106KrSustain, true, 0.0f, 127.0f},
+        {j106KrRelease, true, 0.0f, 127.0f},
+        {j106KrSubSwitch, true, 0.0f, 1.0f},
+        {j106KrPulse, true, 0.0f, 1.0f},
+        {j106KrSaw, true, 0.0f, 1.0f},
+        {j106KrVcfPolarity, true, 0.0f, 1.0f},
+        {j106KrVcaMode, true, 0.0f, 1.0f},
+        {j106KrHpf, true, 0.0f, 3.0f},
+        {j106KrChorus, true, 0.0f, 3.0f},
+        {j106KrDcoRange, true, 0.0f, 2.0f},
+        {j106KrPwmMode, true, 0.0f, 2.0f},
+    };
 
-    if (!load.ok())
-        return load;
-
-    // Las dos columnas que usa el mapeo tienen que estar donde dice el enum.
-    if (load.headers[j106KrName].trim() != "name" || load.headers[j106KrChorus].trim() != "chorus")
-    {
-        load.rows.clear();
-        load.error = label + ": cabecera inesperada (se esperaban 'name' y 'chorus' en su columna)";
-    }
-
-    return load;
+    return validateFixtureRow(c, where, j106KrHeaderNames, rules, (int)std::size(rules),
+                              j106KrName, error);
 }
+
+/** El fixture de KR-106: 27 columnas, indice en la 0, celdas de 0 a 127. */
+const PatchFixture kJ106KrFixture{"Tests/fixtures/KR106_J106.csv", j106KrHeaderNames,
+                                  j106KrColumnCount, &validateJ106KrRow};
 
 /** Indices del CSV del banco sintetico propio del Juno-6. */
 enum J6Col
@@ -851,58 +939,59 @@ void applyJ6Patch(SynthParams& p, const juce::StringArray& c)
     p.chorusMode = c[j6Chorus].getIntValue();
 }
 
-/** Filas del CSV del Juno-6, sin cabecera.
+/** Cabecera exacta del fixture del Juno-6: 28 etiquetas, en el orden del enum. */
+const char* const j6HeaderNames[j6ColumnCount] = {
+    "index", "name", "volume", "octaveTranspose", "lfoRate", "lfoDelay", "lfoMode",
+    "dcoLfo", "dcoPwm", "pwmMode", "pulse", "saw", "subEnabled", "sub", "noise", "hpf",
+    "vcfFreq", "vcfRes", "vcfPolarity", "vcfEnv", "vcfLfo", "vcfKey", "vcaMode",
+    "attack", "decay", "sustain", "release", "chorus"};
 
-    Lector estricto (StrictCsv.h): ninguna fila se ignora en silencio. La
-    existencia y la clasificacion (ausente / roto) las lleva `readFixtureCsv`,
-    igual que en el 60 y el KR-106. */
-FixtureLoadResult loadJ6PatchRows()
+/**
+    Semantica de una fila del Juno-6, con los mismos criterios que el 60.
+
+    `applyJ6Patch` lee con `getFloatValue()`/`getIntValue()`, que devuelven 0 ante
+    una celda vacia o con texto: sin esta validacion un valor imposible entraba
+    como cero sin dejar rastro. Aqui se rechaza la fila.
+*/
+bool validateJ6Row(const juce::StringArray& c, int line, juce::String& error)
 {
-    const juce::String label = "Tests/fixtures/Juno6.csv";
+    const juce::String where = "Juno6.csv:" + juce::String(line) + ": ";
 
-    auto load = readFixtureCsv(j6PatchCsvFile(), label,
-                               fixtureSpec(j6ColumnCount, j6Index, label));
+    // Solo las columnas que lee `applyJ6Patch`; `volume`, `octaveTranspose` y
+    // `lfoMode` siguen en el CSV como documentacion, pero nadie las lee.
+    static const CellRule rules[] = {
+        {j6LfoRate, false, 0.0f, 1.0f},
+        {j6LfoDelay, false, 0.0f, 1.0f},
+        {j6DcoLfo, false, 0.0f, 1.0f},
+        {j6DcoPwm, false, 0.0f, 1.0f},
+        {j6Sub, false, 0.0f, 1.0f},
+        {j6Noise, false, 0.0f, 1.0f},
+        {j6Hpf, false, 0.0f, 1.0f},
+        {j6VcfFreq, false, 0.0f, 1.0f},
+        {j6VcfRes, false, 0.0f, 1.0f},
+        {j6VcfEnv, false, 0.0f, 1.0f},
+        {j6VcfLfo, false, 0.0f, 1.0f},
+        {j6VcfKey, false, 0.0f, 1.0f},
+        {j6Attack, false, 0.0f, 1.0f},
+        {j6Decay, false, 0.0f, 1.0f},
+        {j6Sustain, false, 0.0f, 1.0f},
+        {j6Release, false, 0.0f, 1.0f},
+        {j6Pulse, true, 0.0f, 1.0f},
+        {j6Saw, true, 0.0f, 1.0f},
+        {j6SubEnabled, true, 0.0f, 1.0f},
+        {j6VcfPolarity, true, 0.0f, 1.0f},
+        {j6VcaMode, true, 0.0f, 1.0f},
+        {j6PwmMode, true, 0.0f, 2.0f},
+        {j6Chorus, true, 0.0f, 3.0f},
+    };
 
-    if (!load.ok())
-        return load;
-
-    if (load.headers[j6Name].trim() != "name" || load.headers[j6Chorus].trim() != "chorus")
-    {
-        load.rows.clear();
-        load.error = label + ": cabecera inesperada (se esperaban 'name' y 'chorus' en su columna)";
-    }
-
-    return load;
+    return validateFixtureRow(c, where, j6HeaderNames, rules, (int)std::size(rules), j6Name,
+                              error);
 }
 
-bool parseJ60Float(const juce::String& text, float& value)
-{
-    const auto trimmed = text.trim();
-    if (trimmed.isEmpty()) return false;
-
-    const char* begin   = trimmed.toRawUTF8();
-    char* end           = nullptr;
-    const double parsed = std::strtod(begin, &end);
-    if (end == begin || *end != '\0' || !std::isfinite(parsed)) return false;
-
-    value = static_cast<float>(parsed);
-    return true;
-}
-
-bool parseJ60Int(const juce::String& text, int& value)
-{
-    const auto trimmed = text.trim();
-    if (trimmed.isEmpty()) return false;
-
-    const char* begin = trimmed.toRawUTF8();
-    char* end         = nullptr;
-    const long parsed = std::strtol(begin, &end, 10);
-    if (end == begin || *end != '\0' || parsed < (long)std::numeric_limits<int>::min() || parsed > (long)std::numeric_limits<int>::max())
-        return false;
-
-    value = static_cast<int>(parsed);
-    return true;
-}
+/** El fixture del Juno-6: 28 columnas, indice en la 0, celdas normalizadas. */
+const PatchFixture kJ6Fixture{"Tests/fixtures/Juno6.csv", j6HeaderNames,
+                              j6ColumnCount, &validateJ6Row};
 
 bool j60OneOf(const juce::String& text, std::initializer_list<const char*> allowed)
 {
@@ -912,68 +1001,50 @@ bool j60OneOf(const juce::String& text, std::initializer_list<const char*> allow
     return false;
 }
 
-struct J60SliderSpec
-{
-    int column;
-    const char* name;
-    float min;
-    float max;
-};
-
-const J60SliderSpec j60SliderSpecs[] = {
-    {cLfoRate, "LFO Rate", 0.0f, 10.0f},
-    {cLfoDelay, "LFO Delay", 0.0f, 10.0f},
-    {cDcoLfo, "DCO Lfo", 0.0f, 10.0f},
-    {cDcoPwm, "DCO PWM", 0.0f, 10.0f},
-    {cSub, "DCO Sub", 0.0f, 10.0f},
-    {cNoise, "DCO Noise", 0.0f, 10.0f},
-    {cVcfFreq, "VCF Freq", 0.0f, 10.0f},
-    {cVcfRes, "VCF Res", 0.0f, 10.0f},
-    {cVcfEnv, "VCF Env", 0.0f, 10.0f},
-    {cVcfLfo, "VCF LFO", 0.0f, 10.0f},
-    {cVcfKey, "VCF Key", 0.0f, 10.0f},
-    {cVcaValue, "VCA Value", -3.0f, 5.0f},
-    {cEnvA, "ENV Attack", 0.0f, 10.0f},
-    {cEnvD, "ENV Decay", 0.0f, 10.0f},
-    {cEnvS, "ENV Sustain", 0.0f, 10.0f},
-    {cEnvR, "ENV Release", 0.0f, 10.0f},
+/** Las reglas de celda del 60: deslizadores 0..10 (VCA Value en -3..5),
+    interruptores, HPF de cuatro pasos y chorus. El numero de patch, el nombre y
+    los enumerados de texto se validan aparte. */
+const CellRule j60CellRules[] = {
+    {cLfoRate, false, 0.0f, 10.0f},
+    {cLfoDelay, false, 0.0f, 10.0f},
+    {cDcoLfo, false, 0.0f, 10.0f},
+    {cDcoPwm, false, 0.0f, 10.0f},
+    {cSub, false, 0.0f, 10.0f},
+    {cNoise, false, 0.0f, 10.0f},
+    {cVcfFreq, false, 0.0f, 10.0f},
+    {cVcfRes, false, 0.0f, 10.0f},
+    {cVcfEnv, false, 0.0f, 10.0f},
+    {cVcfLfo, false, 0.0f, 10.0f},
+    {cVcfKey, false, 0.0f, 10.0f},
+    {cVcaValue, false, -3.0f, 5.0f},
+    {cEnvA, false, 0.0f, 10.0f},
+    {cEnvD, false, 0.0f, 10.0f},
+    {cEnvS, false, 0.0f, 10.0f},
+    {cEnvR, false, 0.0f, 10.0f},
+    {cPulse, true, 0.0f, 1.0f},
+    {cSaw, true, 0.0f, 1.0f},
+    {cSubEnabled, true, 0.0f, 1.0f},
+    {cHpf, true, 0.0f, 3.0f},
+    {cChorus, true, 0.0f, 2.0f},
 };
 
 /** Valida una fila antes de que el motor pueda normalizar un dato invalido. */
 bool validateJ60Row(const juce::StringArray& c, int line, juce::String& error)
 {
-    const auto fail = [&](const juce::String& message) {
-        error = "fila " + juce::String(line) + ": " + message;
+    const juce::String where = "fila " + juce::String(line) + ": ";
+
+    const auto fail = [&where, &error](const juce::String& message) {
+        error = where + message;
         return false;
     };
 
     int number = 0;
-    if (!parseJ60Int(c[cNumber], number) || number <= 0)
+    if (!parseFixtureInt(c[cNumber], number) || number <= 0)
         return fail("Number invalido");
 
-    if (c[cName].trim().isEmpty())
-        return fail("Name vacio");
-
-    for (const auto& spec : j60SliderSpecs)
-    {
-        float value = 0.0f;
-        if (!parseJ60Float(c[spec.column], value))
-            return fail(juce::String(spec.name) + " no es numerico");
-        if (value < spec.min || value > spec.max)
-            return fail(juce::String(spec.name) + " fuera de rango");
-    }
-
-    const J60Col switchColumns[] = {cPulse, cSaw, cSubEnabled};
-    for (const auto col : switchColumns)
-    {
-        int value = 0;
-        if (!parseJ60Int(c[col], value) || (value != 0 && value != 1))
-            return fail(juce::String(j60HeaderNames[col]) + " debe ser 0 o 1");
-    }
-
-    int hpf = 0;
-    if (!parseJ60Int(c[cHpf], hpf) || hpf < 0 || hpf > 3)
-        return fail("HPF debe ser un entero 0..3");
+    if (!validateFixtureRow(c, where, j60HeaderNames, j60CellRules, (int)std::size(j60CellRules),
+                            cName, error))
+        return false;
 
     if (!j60OneOf(c[cRange], {"N", "D", "U"}))
         return fail("Range debe ser N, D o U");
@@ -986,47 +1057,64 @@ bool validateJ60Row(const juce::StringArray& c, int line, juce::String& error)
     if (!j60OneOf(c[cVcaDir], {"E", "G"}))
         return fail("VCA Dir debe ser E o G");
 
-    int chorus = 0;
-    if (!parseJ60Int(c[cChorus], chorus) || chorus < 0 || chorus > 2)
-        return fail("Chorus debe ser 0, 1 o 2");
-
     return true;
 }
 
-/** Las filas del fixture del 60, sin cabecera y ya validadas.
-
-    Sobre el lector estricto comun (`readFixtureCsv`) anade lo propio del 60:
-    las 28 etiquetas de la cabecera (`validateJ60Header`) y la semantica de cada
-    fila (`validateJ60Row`); el ancho y el indice unico los pone StrictCsv.h.
-*/
-FixtureLoadResult loadJ60PatchRows(const juce::File& file, const juce::String& missingLabel = {})
-{
-    const auto label = missingLabel.isNotEmpty() ? missingLabel : file.getFileName();
-
-    auto load = readFixtureCsv(file, label, fixtureSpec(cColumnCount, cNumber, label));
-
-    if (!load.ok())
-        return load;
-
-    if (!validateJ60Header(load.headers, load.error))
-    {
-        load.rows.clear();
-        return load;
-    }
-
-    for (size_t i = 0; i < load.rows.size(); ++i)
-    {
-        if (!validateJ60Row(load.rows[i], load.lineNumbers[i], load.error))
-        {
-            load.rows.clear();
-            break;
-        }
-    }
-
-    return load;
-}
+/** El fixture del 60: el orden de `j60HeaderNames` es el contrato del mapeo
+    (INFORME_AUDITORIA_J60_J6.md §11.4); 28 columnas con el numero en la 0. */
+const PatchFixture kJ60Fixture{"Tests/fixtures/Juno60.csv", j60HeaderNames,
+                               cColumnCount, &validateJ60Row};
 
 } // namespace
+
+// Tolerancias de las lineas base de huellas, compartidas por el banco de
+// escenarios y los de patches (incluido el local del 6): RMS al 0,5 %, pico,
+// impulso y ventana de ataque al 1 %, cruces y centroide al 2 %. Los suelos absolutos de pico,
+// cruces y centroide evitan pedirle a una fila casi nula una precision que
+// ningun render cumple. Los mensajes de fallo llevan el porcentaje escrito:
+// al mover un numero hay que mover su texto.
+constexpr double kHalfPercentTolerance = 0.005;
+constexpr double kOnePercentTolerance  = 0.01;
+constexpr double kTwoPercentTolerance  = 0.02;
+constexpr double kPeakFloor            = 0.001;
+constexpr double kShapeFloor           = 1.0;
+
+/** Compara una huella con su fila de linea base. La escalera de tolerancias y
+    sus mensajes son los mismos en todos los bancos; el impulso (subida del
+    envolvente pasada la ventana DC) solo se compara cuando la fila lo trae
+    (`expected.impulse > 0`), que hoy es solo la linea base de escenarios.
+    Devuelve false si la fila no trae RMS, que es cuando no hay nada que
+    comparar. */
+bool expectFingerprintMatches(juce::UnitTest& unitTest, const juce::String& key,
+                              const Fingerprint& f, const Fingerprint& expected)
+{
+    if (!(expected.rms > 0.0))
+    {
+        unitTest.expect(false, key + ": falta en la linea base");
+        return false;
+    }
+
+    unitTest.expectWithinAbsoluteError(f.rms, expected.rms, expected.rms * kHalfPercentTolerance,
+                                       key + ": RMS estable al 0,5 %");
+    unitTest.expectWithinAbsoluteError(f.peak, expected.peak,
+                                       juce::jmax(kPeakFloor, expected.peak * kOnePercentTolerance),
+                                       key + ": pico estable al 1 %");
+
+    // `impulse` ronda 1 y la puerta ya garantiza que la fila lo trae: tolerancia
+    // relativa, sin el suelo de pico que se puso cuando medía ~4.
+    if (expected.impulse > 0.0)
+        unitTest.expectWithinAbsoluteError(f.impulse, expected.impulse,
+                                           expected.impulse * kOnePercentTolerance,
+                                           key + ": subida del envolvente estable al 1 %");
+
+    unitTest.expectWithinAbsoluteError(f.zcr, expected.zcr,
+                                       juce::jmax(kShapeFloor, expected.zcr * kTwoPercentTolerance),
+                                       key + ": cruces por cero estables al 2 %");
+    unitTest.expectWithinAbsoluteError(f.centroid, expected.centroid,
+                                       juce::jmax(kShapeFloor, expected.centroid * kTwoPercentTolerance),
+                                       key + ": centroide estable al 2 %");
+    return true;
+}
 
 /**
  * Base comun de los bancos de patches: un caso es un patch ya mapeado a
@@ -1041,25 +1129,28 @@ protected:
                                    const juce::String& category = "Integration")
         : juce::UnitTest(name, category) {}
 
-    /** true si el fichero esta. Si falta, registra el fallo (o el skip con el
-        flag explicito `JUNO_ALLOW_MISSING_FIXTURES=1`). */
-    bool requireRepoFile(const juce::String& relativePath)
+    /** Resuelve un fichero del repo. Si falta, registra el fallo (o el skip con
+        el flag explicito `JUNO_ALLOW_MISSING_FIXTURES=1`) y devuelve vacio. */
+    juce::File requireFile(const juce::String& relativePath)
     {
         const auto check = test_support::requireFixture(relativePath);
-        if (check.missing)
-            expect(check.skipAllowed, check.message);
 
-        return !check.missing;
-    }
+        // Un skip se anota y se dice en la salida: no cuenta como cobertura.
+        test_support::recordCoverageFile(getName(), relativePath,
+                                         !check.missing ? "ok"
+                                                        : (check.skipAllowed ? "omitido" : "ausente"));
 
-    /** Linea base versionada ya resuelta; invalida si falta (y ya habra fallado). */
-    juce::File requireBaseline(const juce::String& relativePath)
-    {
-        const auto check = test_support::requireFixture(relativePath);
-        if (check.missing)
-            expect(check.skipAllowed, check.message);
+        if (!check.missing)
+            return check.file;
 
-        return check.file;
+        if (check.skipAllowed)
+            logMessage("SKIP " + getName() + ": " + relativePath + " ausente (" + juce::String(test_support::kAllowMissingFixturesEnv) + "=1)");
+
+        // El mensaje de `requireFixture` ya dice bajo que raiz se busco (o que
+        // no hay raiz); el cwd lo completa cuando la raiz sale de el.
+        expect(check.skipAllowed,
+               check.message + " [cwd: " + juce::File::getCurrentWorkingDirectory().getFullPathName() + "]");
+        return {};
     }
 };
 
@@ -1083,9 +1174,52 @@ protected:
     explicit PatchBenchTestBase(const juce::String& name)
         : FixturePolicyTestBase(name, "Integration") {}
 
+    /** Carga el fixture del banco y resuelve la puerta.
+
+        Devuelve las filas solo cuando el contrato entero paso. Si el fixture no
+        esta, lo decide `requireFile` (fail-closed, o skip con el flag); si
+        existe pero no vale, el banco falla, porque el flag de ausentes no puede
+        tapar un CSV roto. En los dos casos devuelve vacio (un fixture valido
+        nunca viene sin filas: `readStrictCsv` rechaza un CSV solo con cabecera)
+        y el banco se para, que es lo unico que cada uno tiene que mirar. */
+    std::vector<juce::StringArray> loadBankRows(const PatchFixture& fixture,
+                                                const juce::String& bankName)
+    {
+        // La tabla es la unica fuente de verdad: un fixture nuevo sin declarar
+        // falla aqui, tanto si existe en este disco como si no. Sin esto, un
+        // banco podria medir un CSV que un clon limpio nunca tendria.
+        if (!test_support::isDeclaredArtifact(fixture.path))
+        {
+            expect(false, bankName + ": '" + juce::String(fixture.path) + "' no esta declarado en declaredArtifacts()");
+            return {};
+        }
+
+        const auto load = loadPatchFixture(fixture);
+
+        if (load.gate == FixtureGate::Run)
+            return load.rows;
+
+        if (load.gate == FixtureGate::Missing)
+            requireFile(fixture.path);
+        else
+            expect(false, bankName + " existe pero esta mal formado: " + load.error);
+
+        return {};
+    }
+
+    /** Una fila de linea base por caso: `rms,peak,zcr,centroid` tras la clave,
+        seis columnas como el resto de los bancos de patches. `impulse` no entra
+        en la huella de patches (ver `brainstorm.md` 2).
+
+        Con `seedIfMissing` el banco escribe la linea base que falta con las
+        filas de esta misma pasada y la compara acto seguido: una sola tirada
+        sirve para emitirla y para leerla. Solo lo usa el banco local del 6,
+        cuya linea base vive fuera del repo; los bancos versionados siguen
+        fallando si su fichero no esta. */
     Summary renderPatchBank(int model, const juce::String& logPrefix,
                             const juce::File& baseline,
-                            const std::vector<Case>& cases)
+                            const std::vector<Case>& cases,
+                            bool seedIfMissing = false)
     {
         Summary result;
         result.haveBaseline = baseline.existsAsFile();
@@ -1093,14 +1227,47 @@ protected:
                        ? "Linea base: " + baseline.getFullPathName()
                        : "Sin linea base (se imprime " + logPrefix + ",... para crearla)");
 
-        const juce::String text = result.haveBaseline ? baseline.loadFileAsString()
-                                                      : juce::String();
-
-        // Cobertura: cada patch del banco tiene que estar una sola vez en la
-        // linea base, y no puede sobrar ninguna fila.
-        test_support::BaselineCoverage coverage;
+        // La configuracion declarada en el manifiesto tiene que ser la de este
+        // rig: si cambia el reloj o la ventana, la linea base ya no significa lo
+        // mismo, y esto falla en vez de comparar otra cosa.
         if (result.haveBaseline)
         {
+            const auto actual = generationConfig(RenderRig::kPatchSecond, {model});
+
+            const auto relative = baseline.getRelativePathFrom(test_support::resolveRepoRoot().dir);
+
+            // Las lineas base locales (p. ej. la del banco opcional del J6) no
+            // estan en el manifiesto del repo: ahi no hay configuracion que
+            // comparar, y se dice en vez de dar el chequeo por bueno.
+            if (test_support::baselineIsDeclared(relative))
+            {
+                const auto problems = test_support::checkGenerationForBaseline(relative, actual);
+
+                expect(problems.isEmpty(),
+                       "generacion declarada de " + relative + ": " + problems.joinIntoString(" | "));
+            }
+            else if (test_support::isDeclaredArtifact(relative))
+            {
+                // Una linea base de la tabla de artefactos que el manifiesto no
+                // declara no es "local": es un manifiesto roto o desfasado. Si
+                // aqui solo se avisara, la procedencia quedaria sin verificar y
+                // el banco seguiria comparando filas como si nada.
+                expect(false, "generacion declarada de " + relative + ": el manifiesto no la declara (procedencia sin verificar)");
+            }
+            else
+            {
+                logMessage("GENERACION SIN DECLARAR: " + relative + " (linea base local, fuera del manifiesto del repo)");
+            }
+        }
+
+        // Cobertura: cada patch del banco tiene que estar una sola vez en la
+        // linea base, y no puede sobrar ninguna fila. Va en un lambda porque se
+        // repite cuando el banco acaba de escribir la linea base que faltaba.
+        const auto readCoverage = [&]() {
+            test_support::BaselineCoverage cov;
+            if (!result.haveBaseline)
+                return cov;
+
             juce::StringArray expectedKeys;
             for (const auto& patch : cases)
                 expectedKeys.add(patch.baselineKey);
@@ -1110,77 +1277,93 @@ protected:
             coverageSpec.hasHeader = true;
             coverageSpec.label     = logPrefix;
 
-            coverage = test_support::checkBaselineCoverage(text, expectedKeys, coverageSpec);
+            cov = test_support::checkBaselineCoverage(baseline.loadFileAsString(), expectedKeys,
+                                                      coverageSpec);
 
-            expect(coverage.missing.isEmpty(),
-                   logPrefix + ": faltan filas en la linea base: " + test_support::summariseKeys(coverage.missing));
-            expect(coverage.duplicated.isEmpty(),
-                   logPrefix + ": filas duplicadas en la linea base: " + test_support::summariseKeys(coverage.duplicated));
-            expect(coverage.extra.isEmpty(),
-                   logPrefix + ": filas de mas en la linea base: " + test_support::summariseKeys(coverage.extra));
+            expect(cov.missing.isEmpty(),
+                   logPrefix + ": faltan filas en la linea base: " + test_support::summariseKeys(cov.missing));
+            expect(cov.duplicated.isEmpty(),
+                   logPrefix + ": filas duplicadas en la linea base: " + test_support::summariseKeys(cov.duplicated));
+            expect(cov.extra.isEmpty(),
+                   logPrefix + ": filas de mas en la linea base: " + test_support::summariseKeys(cov.extra));
 
-            logMessage(logPrefix + ": " + coverage.summary());
-        }
+            logMessage(logPrefix + ": " + cov.summary());
+            return cov;
+        };
 
-        const int numSamples = (int)(RenderRig::kSampleRate * RenderRig::kPatchSecond);
+        test_support::BaselineCoverage coverage = readCoverage();
+
+        struct Rendered
+        {
+            Case patch;
+            Fingerprint fingerprint;
+            juce::String row;
+        };
+
+        std::vector<Rendered> rendered;
+        rendered.reserve(cases.size());
 
         for (const auto& patch : cases)
         {
-            RenderRig rig;
-            rig.setModel(model);
-            patch.apply(rig.params);
+            const Fingerprint f = renderFingerprint(model, patch.apply, RenderRig::kPatchSecond, false);
 
-            rig.engine.noteOn(1, 60, 0.8f);
+            const juce::String row = patch.key + "," + juce::String(f.rms, 8) + "," + juce::String(f.peak, 8) + "," + juce::String(f.zcr, 3) + "," + juce::String(f.centroid, 3);
 
-            std::vector<float> audio;
-            rig.render(audio, numSamples);
+            logMessage(logPrefix + "," + row);
 
-            const Fingerprint f = measure(audio, RenderRig::kPatchSecond);
-
-            logMessage(logPrefix + "," + patch.key + "," + juce::String(f.rms, 8) + "," + juce::String(f.peak, 8) + "," + juce::String(f.zcr, 3) + "," + juce::String(f.centroid, 3));
-
-            expect(std::isfinite(f.rms) && f.rms > 0.0, patch.key + ": RMS finito y audible");
-            expect(f.peak < 1.2, patch.key + ": sin desbordar (pico < 1.2 con -12 dB)");
-            expect(std::isfinite(f.centroid) && f.centroid > 0.0,
-                   patch.key + ": centroide valido");
+            expectSaneFingerprint(*this, patch.key, f, "sin desbordar (pico < 1.2 con -12 dB)");
 
             result.distinctPrints.addIfNotAlreadyThere(juce::String(f.zcr, 2) + "/" + juce::String(f.centroid, 2));
 
+            rendered.push_back({patch, f, row});
+        }
+
+        // Linea base que falta y el banco puede crearla: se escribe con las filas
+        // de esta pasada y se relee por el mismo camino que una existente, asi
+        // queda verificado el formato emitido, no solo el render.
+        if (!result.haveBaseline && seedIfMissing)
+        {
+            juce::String text = "index,name,rms,peak,zcr,centroid\n";
+            for (const auto& item : rendered)
+                text += item.row + "\n";
+
+            if (!baseline.replaceWithText(text))
+            {
+                expect(false, logPrefix + ": no se pudo escribir la linea base " + baseline.getFullPathName());
+                return result;
+            }
+
+            logMessage(logPrefix + ": linea base escrita en " + baseline.getFullPathName());
+            result.haveBaseline = true;
+            coverage            = readCoverage();
+        }
+
+        for (const auto& item : rendered)
+        {
             if (!result.haveBaseline)
                 continue;
 
-            const auto* row = coverage.find(patch.baselineKey);
-            if (row == nullptr || row->cells.size() <= 5)
+            const int minCells = 6;
+            const auto* row    = coverage.find(item.patch.baselineKey);
+            if (row == nullptr || row->cells.size() < minCells)
             {
-                expect(false, patch.key + ": falta en la linea base");
+                expect(false, item.patch.key + ": falta en la linea base");
                 continue;
             }
 
-            const double expRms  = row->cells[2].getDoubleValue();
-            const double expPeak = row->cells[3].getDoubleValue();
-            const double expZcr  = row->cells[4].getDoubleValue();
-            const double expCen  = row->cells[5].getDoubleValue();
+            Fingerprint expected;
+            expected.rms      = row->cells[2].getDoubleValue();
+            expected.peak     = row->cells[3].getDoubleValue();
+            expected.zcr      = row->cells[4].getDoubleValue();
+            expected.centroid = row->cells[5].getDoubleValue();
 
-            if (expRms <= 0.0)
-            {
-                expect(false, patch.key + ": falta en la linea base");
+            if (!expectFingerprintMatches(*this, item.patch.key, item.fingerprint, expected))
                 continue;
-            }
 
-            expectWithinAbsoluteError(f.rms, expRms, expRms * 0.005,
-                                      patch.key + ": RMS estable al 0,5 %");
-            expectWithinAbsoluteError(f.peak, expPeak,
-                                      juce::jmax(0.001, expPeak * 0.01),
-                                      patch.key + ": pico estable al 1 %");
-            expectWithinAbsoluteError(f.zcr, expZcr,
-                                      juce::jmax(1.0, expZcr * 0.02),
-                                      patch.key + ": cruces por cero estables al 2 %");
-            expectWithinAbsoluteError(f.centroid, expCen,
-                                      juce::jmax(1.0, expCen * 0.02),
-                                      patch.key + ": centroide estable al 2 %");
             ++result.checked;
         }
 
+        test_support::recordBenchRows(getName(), logPrefix, result.checked);
         return result;
     }
 };
@@ -1196,12 +1379,23 @@ public:
         beginTest("huella por modelo y escenario");
 
         // Fail-closed: la linea base esta versionada, su ausencia es un fallo.
-        const auto baseline     = requireBaseline("Tests/baseline/render_baseline.csv");
+        const auto baseline     = requireFile("Tests/baseline/render_baseline.csv");
         const bool haveBaseline = baseline.existsAsFile();
         logMessage(haveBaseline ? "Linea base: " + baseline.getFullPathName()
                                 : "Sin linea base (se imprime BASELINE,... para crearla)");
 
-        auto text = haveBaseline ? baseline.loadFileAsString() : juce::String();
+        // Mismo contrato que en los bancos de patches: la linea base se genero
+        // con esta configuracion o no se compara.
+        if (haveBaseline)
+        {
+            const auto actual = generationConfig(RenderRig::kSeconds, {0, 1, 2});
+
+            const auto relative = baseline.getRelativePathFrom(test_support::resolveRepoRoot().dir);
+            const auto problems = test_support::checkGenerationForBaseline(relative, actual);
+
+            expect(problems.isEmpty(),
+                   "generacion declarada de " + relative + ": " + problems.joinIntoString(" | "));
+        }
 
         // Cobertura completa: la linea base tiene que traer exactamente las filas
         // que este test va a renderizar. Ni una menos (se queda sin comparar), ni
@@ -1210,6 +1404,7 @@ public:
         test_support::BaselineCoverage coverage;
         if (haveBaseline)
         {
+            const juce::String text = baseline.loadFileAsString();
             juce::StringArray expectedKeys;
             for (int model = 0; model <= 2; ++model)
             {
@@ -1237,15 +1432,21 @@ public:
 
         int checked = 0;
 
+        // Par mas flojo y par mas justo de banda: se imprimen al final para que
+        // la nota de la guarda se lea de la salida en vez de apuntarse a mano.
+        double minDrift = std::numeric_limits<double>::infinity();
+        juce::String minDriftKey;
+        double minBandRoom = std::numeric_limits<double>::infinity();
+        juce::String minBandKey;
+        int driftPairs = 0;
+
         // Huella, invariantes y linea base de una fila. Con `haveBaseline`
         // falso solo se emite la huella (es como se regenera el CSV).
         auto checkRow = [&](const juce::String& key, const Fingerprint& f) {
             logMessage("BASELINE," + key + "," + juce::String(f.rms, 8) + "," + juce::String(f.rmsThird[0], 8) + "," + juce::String(f.rmsThird[1], 8) + "," + juce::String(f.rmsThird[2], 8) + "," + juce::String(f.peak, 8) + "," + juce::String(f.impulse, 8) + "," + juce::String(f.zcr, 3) + "," + juce::String(f.centroid, 3));
 
             // Invariantes que deben cumplirse siempre, con o sin linea base.
-            expect(std::isfinite(f.rms) && f.rms > 0.0, key + ": RMS finito y audible");
-            expect(f.peak < 1.2, key + ": regimen sin desbordar (pico < 1.2 con -12 dB)");
-            expect(std::isfinite(f.centroid) && f.centroid > 0.0, key + ": centroide valido");
+            expectSaneFingerprint(*this, key, f, "regimen sin desbordar (pico < 1.2 con -12 dB)");
 
             if (!haveBaseline) return;
 
@@ -1256,32 +1457,15 @@ public:
                 return;
             }
 
-            const double expRms  = row->cells[2].getDoubleValue();
-            const double expPeak = row->cells[6].getDoubleValue();
-            const double expImp  = row->cells[7].getDoubleValue();
-            const double expZcr  = row->cells[8].getDoubleValue();
-            const double expCen  = row->cells[9].getDoubleValue();
+            Fingerprint expected;
+            expected.rms      = row->cells[2].getDoubleValue();
+            expected.peak     = row->cells[6].getDoubleValue();
+            expected.impulse  = row->cells[7].getDoubleValue();
+            expected.zcr      = row->cells[8].getDoubleValue();
+            expected.centroid = row->cells[9].getDoubleValue();
 
-            if (expRms <= 0.0)
-            {
-                expect(false, key + ": falta en la linea base");
-                return;
-            }
+            if (!expectFingerprintMatches(*this, key, f, expected)) return;
 
-            expectWithinAbsoluteError(f.rms, expRms, expRms * 0.005,
-                                      key + ": RMS estable al 0,5 %");
-            expectWithinAbsoluteError(f.peak, expPeak,
-                                      juce::jmax(0.001, expPeak * 0.01),
-                                      key + ": pico estable al 1 %");
-            expectWithinAbsoluteError(f.impulse, expImp,
-                                      juce::jmax(0.001, expImp * 0.01),
-                                      key + ": impulso de arranque estable al 1 %");
-            expectWithinAbsoluteError(f.zcr, expZcr,
-                                      juce::jmax(1.0, expZcr * 0.02),
-                                      key + ": cruces por cero estables al 2 %");
-            expectWithinAbsoluteError(f.centroid, expCen,
-                                      juce::jmax(1.0, expCen * 0.02),
-                                      key + ": centroide estable al 2 %");
             ++checked;
         };
 
@@ -1307,20 +1491,164 @@ public:
                 const Fingerprint f    = renderScenario(model, scenario.setup);
                 checkRow(key, f);
 
-                const double drift = driftPercent(reference, f);
-                logMessage("DRIFT," + key + "," + juce::String(drift, 2) + " %");
-                expect(drift > kMinimumDriftPercent,
-                       key + ": se distingue de init (" + juce::String(drift, 2) + " % en el centroide por tercios)");
+                // Determinismo ejecutado, no prometido: el mismo escenario
+                // renderizado otra vez tiene que dar la misma huella bit a bit.
+                // Si no, la linea base no vale entre corridas y la deriva de
+                // abajo mediria ruido del banco, no del escenario.
+                const Fingerprint replay = renderScenario(model, scenario.setup);
+                const auto diff          = firstFingerprintDifference(f, replay);
+                expect(diff.isEmpty(),
+                       key + ": dos renders del mismo escenario difieren en " + diff);
+
+                const double drift   = driftPercent(reference, f);
+                const auto driftText = juce::String(drift, 2);
+                logMessage("DRIFT," + key + "," + driftText + " %");
+
+                if (drift < minDrift)
+                {
+                    minDrift    = drift;
+                    minDriftKey = key;
+                }
+                ++driftPairs;
+
+                if (!haveBaseline)
+                {
+                    // Regenerar es copiar la banda que corresponde a hoy a las
+                    // columnas drift_min/drift_max de la fila.
+                    logMessage("DRIFTBAND," + key + "," + juce::String(drift * (1.0 - kDriftBandPercent / 100.0), 2) + "," + juce::String(drift * (1.0 + kDriftBandPercent / 100.0), 2));
+                }
+                else
+                {
+                    const auto* bandRow = coverage.find(key);
+                    // Sin fila o sin las dos columnas no hay banda; lo <= 0 cubre
+                    // tambien una banda mal escrita (minimo 0).
+                    const bool hasBand = bandRow != nullptr && bandRow->cells.size() > 11;
+                    const double lo    = hasBand ? bandRow->cells[10].getDoubleValue() : 0.0;
+                    const double hi    = hasBand ? bandRow->cells[11].getDoubleValue() : 0.0;
+
+                    if (lo <= 0.0)
+                    {
+                        expect(false, key + ": falta la banda de deriva en la linea base");
+                    }
+                    else
+                    {
+                        const double room = juce::jmin(drift - lo, hi - drift);
+
+                        if (room < minBandRoom)
+                        {
+                            minBandRoom = room;
+                            minBandKey  = key;
+                        }
+
+                        expect(drift >= lo && drift <= hi,
+                               key + ": la deriva se sale de su banda [" + juce::String(lo, 2) + ", " + juce::String(hi, 2) + "] % (" + driftText + " % en el centroide por tercios)");
+                    }
+                }
             }
         }
+
+        logMessage("DRIFT_MIN," + minDriftKey + "," + juce::String(minDrift, 2) + " %");
+
+        if (haveBaseline)
+            logMessage("DRIFT_BAND," + minBandKey + "," + juce::String(minBandRoom, 2) + " % de holgura al borde mas cercano, " + juce::String(driftPairs) + " pares");
 
         logMessage(haveBaseline
                        ? "Comparadas " + juce::String(checked) + " filas contra la linea base"
                        : "Linea base ausente: no se compara, solo se emite la huella");
+
+        test_support::recordBenchRows(getName(), "render_baseline", checked);
     }
 };
 
 static RenderFingerprintTests renderFingerprintTestsInstance;
+
+/**
+ * AUTO vs MAN del LFO: lo que el banco de una sola nota no puede ver.
+ *
+ * Con una sola nota desde reposo las dos posiciones del switch del 6/60 arrancan
+ * el LFO en fase 0 y la huella sale igual, que es justo el limite que dejaba
+ * abierto INFORME_AUDITORIA_J60_J6 2.4. La diferencia esta en la SEGUNDA tecla:
+ * en MAN el LFO rearma la fase y en AUTO sigue libre. Este caso toca dos teclas
+ * y exige las dos cosas, la fase medida en el motor y que la ventana posterior a
+ * la tecla no de la misma huella.
+ */
+class LfoTriggerRetriggerTests : public juce::UnitTest
+{
+public:
+    LfoTriggerRetriggerTests()
+        : juce::UnitTest("LfoTriggerRetrigger", "Integration") {}
+
+    struct Run
+    {
+        float phaseAfterKey = 0.0f; // fase del LFO tras el bloque de la 2a tecla
+        Fingerprint afterKey;       // huella de la ventana posterior a esa tecla
+        int samples = 0;
+    };
+
+    static Run renderTwoKeys(int model, abd::synth::LfoTriggerMode mode)
+    {
+        RenderRig rig;
+        rig.setModel(model);
+        // Vibrato ancho: la fase del LFO se ve en la afinacion, no en el nivel.
+        rig.params.lfoToDCO = 0.8f;
+        rig.params.lfoRate  = 0.4f;
+        rig.params.lfoDelay = 0.0f;
+
+        std::vector<float> first;
+        rig.engine.noteOn(1, 60, 0.8f);
+        // 0,37 s no es multiplo del periodo del LFO: la segunda tecla llega con
+        // la fase a media vuelta, que es lo que distingue MAN de AUTO.
+        rig.render(first, (int)(RenderRig::kSampleRate * 0.37), false, mode);
+
+        // Segunda tecla con la primera aun pulsada: el gate no cambia de estado,
+        // asi que solo el evento de tecla puede rearmar la fase.
+        rig.engine.noteOn(1, 64, 0.8f);
+
+        std::vector<float> block, rest;
+        rig.render(block, RenderRig::kBlock, false, mode);
+
+        Run run;
+        run.phaseAfterKey = rig.engine.getMasterLfoPhase();
+
+        rig.render(rest, (int)(RenderRig::kSampleRate * 0.2), false, mode);
+        std::vector<float> after = block;
+        after.insert(after.end(), rest.begin(), rest.end());
+        run.samples  = (int)after.size();
+        run.afterKey = measure(after, (double)run.samples / RenderRig::kSampleRate);
+        return run;
+    }
+
+    void runTest() override
+    {
+        beginTest("MAN rearma la fase del LFO por tecla; AUTO no");
+
+        static const char* const kModelNames[] = {"J6", "J60"};
+
+        for (int model = 0; model <= 1; ++model)
+        {
+            const Run autoRun      = renderTwoKeys(model, abd::synth::LfoTriggerMode::kAuto);
+            const Run manRun       = renderTwoKeys(model, abd::synth::LfoTriggerMode::kManual);
+            const juce::String tag = juce::String(kModelNames[model]);
+
+            logMessage("LFO RETRIGGER," + juce::String(model) + "," + juce::String(autoRun.phaseAfterKey, 4) + "," + juce::String(manRun.phaseAfterKey, 4) + "," + juce::String(autoRun.afterKey.zcr, 1) + "," + juce::String(manRun.afterKey.zcr, 1) + "," + juce::String(autoRun.afterKey.centroid, 1) + "," + juce::String(manRun.afterKey.centroid, 1));
+
+            // AUTO: la segunda tecla no devuelve la fase a cero; el LFO sigue.
+            expect(autoRun.phaseAfterKey > 0.1f,
+                   tag + ": en AUTO la segunda tecla no rearma la fase (" + juce::String(autoRun.phaseAfterKey, 4) + ")");
+
+            // MAN: rearmada en la tecla, solo avanza el bloque que la consume.
+            expect(manRun.phaseAfterKey < 0.05f,
+                   tag + ": en MAN la segunda tecla rearma la fase (" + juce::String(manRun.phaseAfterKey, 4) + ")");
+
+            // Y se oye: la ventana posterior a la tecla no es la misma huella.
+            const double zcrDiff = std::abs(manRun.afterKey.zcr - autoRun.afterKey.zcr) / juce::jmax(1.0, autoRun.afterKey.zcr) * 100.0;
+            expect(zcrDiff > 0.5,
+                   tag + ": AUTO y MAN no dan la misma ventana tras la 2a tecla (" + juce::String(zcrDiff, 2) + " % de zcr)");
+        }
+    }
+};
+
+static LfoTriggerRetriggerTests lfoTriggerRetriggerTestsInstance;
 
 /**
  * Banco de fabrica del Juno-60 (56 patches de junox-master).
@@ -1340,7 +1668,7 @@ public:
 
     void runTest() override
     {
-        beginTest("mapeo de los 27 campos (INFORME_AUDITORIA_J60_J6.md §11.4)");
+        beginTest("mapeo de los 27 campos");
 
         // Fila 11 del CSV (Strings 1), copiada tal cual: el mapeo se comprueba
         // con un patch real, no con uno inventado.
@@ -1402,25 +1730,10 @@ public:
 
         beginTest("banco completo contra la linea base");
 
-        const auto load = loadJ60PatchRows(j60PatchCsvFile(), "Tests/fixtures/Juno60.csv");
-        const auto gate = fixtureLoadGate(load);
+        const auto rows = loadBankRows(kJ60Fixture, "el banco J60");
 
-        if (gate != FixtureGate::Run)
-        {
-            // Solo la ausencia del fixture es un skip; si existe pero esta mal
-            // formado, el banco falla en vez de ocultarlo.
-            if (gate == FixtureGate::Missing)
-            {
-                // Fail-closed: el fixture esta versionado. Solo se omite con el flag.
-                requireRepoFile("Tests/fixtures/Juno60.csv");
-                return;
-            }
-
-            expect(false, "el banco J60 existe pero esta mal formado: " + load.error);
+        if (rows.empty())
             return;
-        }
-
-        const auto rows = load.rows;
 
         expectEquals((int)rows.size(), 56, "el banco trae 56 patches");
 
@@ -1469,7 +1782,7 @@ public:
         }
 
         const auto summary = renderPatchBank(1, "J60PATCH",
-                                             requireBaseline("Tests/baseline/j60_patches_baseline.csv"),
+                                             requireFile("Tests/baseline/j60_patches_baseline.csv"),
                                              cases);
 
         // Un mapeo roto (p. ej. leer siempre la misma columna) dejaria huellas
@@ -1574,7 +1887,7 @@ public:
         }
 
         const auto summary = renderPatchBank(2, "J106PATCH",
-                                             requireBaseline("Tests/baseline/j106_patches_baseline.csv"),
+                                             requireFile("Tests/baseline/j106_patches_baseline.csv"),
                                              cases);
 
         logMessage("Huellas distintas: " + juce::String(summary.distinctPrints.size()) + "/" + juce::String(numPatches));
@@ -1610,24 +1923,53 @@ public:
     {
         beginTest("mapeo de los 44 parametros de KR-106");
 
-        const auto load = loadJ106KrPatchRows();
+        const auto rows = loadBankRows(kJ106KrFixture, "el banco KR-106");
 
-        if (fixtureLoadGate(load) != FixtureGate::Run)
-        {
-            if (load.fileMissing)
-            {
-                // Fail-closed: el fixture esta versionado. Solo se omite con el flag.
-                requireRepoFile("Tests/fixtures/KR106_J106.csv");
-                return;
-            }
-
-            expect(false, "el banco KR-106 existe pero esta mal formado: " + load.error);
+        if (rows.empty())
             return;
-        }
-
-        const auto rows = load.rows;
 
         expectEquals((int)rows.size(), 128, "el banco trae 128 patches");
+
+        // Misma guarda que el banco del 60: el loader valida antes de mapear, y
+        // estos mutantes prueban que un dato imposible se rechaza en vez de
+        // acotarse o caer en un default. La fila sin mutar tiene que pasar, para
+        // que el rechazo no venga de otro motivo.
+        {
+            juce::String validationError;
+
+            expect(validateJ106KrRow(rows.front(), 1, validationError),
+                   "la fila real del banco pasa la validacion: " + validationError);
+
+            auto invalid                    = rows.front();
+            invalid.getReference(j106KrPwm) = "128";
+            expect(!validateJ106KrRow(invalid, 1, validationError),
+                   "un byte fuera de 0..127 se rechaza");
+
+            invalid                               = rows.front();
+            invalid.getReference(j106KrSubSwitch) = "2";
+            expect(!validateJ106KrRow(invalid, 1, validationError),
+                   "un interruptor fuera de 0..1 se rechaza");
+
+            invalid                         = rows.front();
+            invalid.getReference(j106KrHpf) = "4";
+            expect(!validateJ106KrRow(invalid, 1, validationError),
+                   "HPF fuera de 0..3 se rechaza");
+
+            invalid                            = rows.front();
+            invalid.getReference(j106KrChorus) = "4";
+            expect(!validateJ106KrRow(invalid, 1, validationError),
+                   "chorus fuera de 0..3 se rechaza");
+
+            invalid                              = rows.front();
+            invalid.getReference(j106KrDcoRange) = "3";
+            expect(!validateJ106KrRow(invalid, 1, validationError),
+                   "dcoRange fuera de 0..2 se rechaza");
+
+            invalid                          = rows.front();
+            invalid.getReference(j106KrName) = "  ";
+            expect(!validateJ106KrRow(invalid, 1, validationError),
+                   "un patch sin nombre se rechaza");
+        }
 
         {
             const auto& row = rows[0]; // A11 Brass
@@ -1744,7 +2086,7 @@ public:
         }
 
         const auto summary = renderPatchBank(2, "J106KRPATCH",
-                                             requireBaseline("Tests/baseline/j106_kr_patches_baseline.csv"),
+                                             requireFile("Tests/baseline/j106_kr_patches_baseline.csv"),
                                              cases);
 
         logMessage("Huellas distintas: " + juce::String(summary.distinctPrints.size()) + "/" + juce::String(rows.size()));
@@ -1760,14 +2102,19 @@ public:
 static Juno106KrPatchBenchTests juno106KrPatchBenchTestsInstance;
 
 /**
- * Banco curado propio del Juno-6 (10 patches).
+ * Banco curado propio del Juno-6 (14 patches).
  *
- * `Tests/fixtures/Juno6.csv` contiene diez patches escritos para este proyecto:
- * HPF continuo, sub y chorus, con sierra fija y sin PWM. No se copia ningun
- * volcado externo ni se depende de su licencia.
+ * `Tests/fixtures/Juno6.csv` contiene catorce patches escritos para este proyecto:
+ * diez con HPF continuo, sub y chorus y sierra fija, y cuatro que ejercen PWM
+ * (LFO, MAN, ENV) y la onda de pulso. No se copia ningun volcado externo ni se
+ * depende de su licencia. El panel real tambien tiene PWM y sub; el contrato
+ * literal fija que las diez filas de HPF/sub/chorus mantengan esos ejes
+ * apagados y que las cuatro filas de PWM/pulso los ejerciten.
  *
- * El test comprueba el mapeo, que el banco cubra los ejes, que no haya PWM y
- * que cada patch tenga una huella distinta; la linea base vive en
+ * El test comprueba el mapeo contra un contrato literal (los diez valores de
+ * HPF con su escalon, su banda de fraccion, el sub y el chorus), el contorno de
+ * PWM y pulso de las filas nuevas, y que cada patch tenga una huella distinta;
+ * la linea base vive en
  * `Tests/baseline/j6_patches_baseline.csv`.
  */
 class Juno6PatchBenchTests : public PatchBenchTestBase
@@ -1778,26 +2125,53 @@ public:
 
     void runTest() override
     {
-        beginTest("mapeo del banco curado de 10 patches");
+        beginTest("mapeo del banco curado de 14 patches");
 
-        const auto load = loadJ6PatchRows();
+        const auto rows = loadBankRows(kJ6Fixture, "el banco del 6");
 
-        if (fixtureLoadGate(load) != FixtureGate::Run)
-        {
-            if (load.fileMissing)
-            {
-                // Fail-closed: el fixture esta versionado. Solo se omite con el flag.
-                requireRepoFile("Tests/fixtures/Juno6.csv");
-                return;
-            }
-
-            expect(false, "el banco del 6 existe pero esta mal formado: " + load.error);
+        if (rows.empty())
             return;
+
+        // Misma guarda que el banco del 60: el loader valida antes de mapear, y
+        // estos mutantes prueban que un dato imposible se rechaza en vez de
+        // acotarse o caer en un default. La fila sin mutar tiene que pasar, para
+        // que el rechazo no venga de otro motivo.
+        {
+            juce::String validationError;
+
+            expect(validateJ6Row(rows.front(), 1, validationError),
+                   "la fila real del banco pasa la validacion: " + validationError);
+
+            auto invalid                = rows.front();
+            invalid.getReference(j6Hpf) = "1.5";
+            expect(!validateJ6Row(invalid, 1, validationError),
+                   "HPF fuera de 0..1 se rechaza (el 6 es continuo, no de cuatro pasos)");
+
+            invalid                         = rows.front();
+            invalid.getReference(j6LfoRate) = "2";
+            expect(!validateJ6Row(invalid, 1, validationError),
+                   "un slider fuera de 0..1 se rechaza");
+
+            invalid                         = rows.front();
+            invalid.getReference(j6PwmMode) = "3";
+            expect(!validateJ6Row(invalid, 1, validationError),
+                   "pwmMode fuera de 0..2 se rechaza");
+
+            invalid                        = rows.front();
+            invalid.getReference(j6Chorus) = "4";
+            expect(!validateJ6Row(invalid, 1, validationError),
+                   "chorus fuera de 0..3 se rechaza");
+
+            invalid                            = rows.front();
+            invalid.getReference(j6SubEnabled) = "2";
+            expect(!validateJ6Row(invalid, 1, validationError),
+                   "un interruptor fuera de 0..1 se rechaza");
+
+            invalid                      = rows.front();
+            invalid.getReference(j6Name) = " ";
+            expect(!validateJ6Row(invalid, 1, validationError),
+                   "un patch sin nombre se rechaza");
         }
-
-        const auto rows = load.rows;
-
-        expectEquals((int)rows.size(), 10, "el banco trae 10 patches");
 
         {
             const auto& row = rows[0];
@@ -1806,17 +2180,14 @@ public:
             applyJ6Patch(rig.params, row);
 
             const SynthParams& p = rig.params;
+            // Lo que el contrato de abajo ya cubre fila a fila (HPF con su
+            // escalon y banda, PWM y las ondas) no se repite aqui.
             expect(row[j6Name] == "J6P 01 Sub Bass", "primer nombre del banco");
             expectWithinAbsoluteError(p.lfoRate, 0.20f, 1.0e-6f, "LFO Rate");
             expectWithinAbsoluteError(p.lfoDelay, 0.10f, 1.0e-6f, "LFO Delay");
             expectWithinAbsoluteError(p.lfoToDCO, 0.02f, 1.0e-6f, "DCO LFO");
-            expectWithinAbsoluteError(p.pwmAmount, 0.0f, 1.0e-6f, "DCO PWM apagado");
-            expectEquals(p.pwmMode, 0, "pwmMode 0 -> LFO, sin profundidad");
-            expect(!p.pulseOn && p.sawOn, "Sierra fija, sin pulso");
             expectWithinAbsoluteError(p.subOscLevel, 0.80f, 1.0e-6f, "Sub encendido");
             expectWithinAbsoluteError(p.noiseLevel, 0.02f, 1.0e-6f, "Noise");
-            expectEquals(p.hpfFreq, 0, "HPF 0 -> escalon 0");
-            expectWithinAbsoluteError(p.hpfFreqFine, 0.0f, 1.0e-6f, "HPF 0 -> fraccion 0");
             expectWithinAbsoluteError(p.vcfFreq, 0.38f, 1.0e-6f, "VCF Freq");
             expectWithinAbsoluteError(p.resonance, 0.20f, 1.0e-6f, "VCF Res");
             expectEquals(p.vcfPolarity, 0, "VCF normal");
@@ -1834,48 +2205,75 @@ public:
             expectWithinAbsoluteError(p.masterVolume, 0.25f, 1.0e-6f, "volume no es el master del rig");
         }
 
-        // Ejes del banco: HPF continuo, sub on/off, chorus 0/1/2; sierra fija, sin PWM/pulso.
+        // Contrato literal del banco: cada fila fija HPF, escalon, banda de
+        // fraccion (cuartos), sub, chorus y el contorno PWM/pulso. No se deduce
+        // del CSV: la tabla es la referencia y el CSV tiene que coincidir con
+        // ella fila a fila.
+        struct J6Contract
         {
-            juce::StringArray hpfValues, hpfSteps, chorusValues;
-            juce::StringArray hpfSubChorusCombos;
-            bool subOn = false, subOff = false;
-            bool anyFractionalHpf = false;
-            bool anyPwm = false, anyPulse = false;
+            double hpf;   // valor del CSV, 0..1
+            int step;     // hpfFreq que produce applyJ6Patch
+            int band;     // cuarta parte de hpfFreqFine: 0..3
+            bool sub;     // subEnabled
+            int chorus;   // chorusMode
+            int pwmMode;  // 0=LFO, 1=MAN, 2=ENV
+            float dcoPwm; // profundidad de PWM
+            bool pulse;   // onda de pulso
+            bool saw;     // diente de sierra
+        };
 
-            for (const auto& row : rows)
-            {
-                hpfValues.addIfNotAlreadyThere(row[j6Hpf].trim());
+        static const J6Contract kContract[] = {
+            {0.00, 0, 0, true, 0, 0, 0.00f, false, true},  // J6P 01 Sub Bass
+            {0.18, 0, 2, false, 0, 0, 0.00f, false, true}, // J6P 02 Hollow Saw
+            {0.34, 1, 0, false, 1, 0, 0.00f, false, true}, // J6P 03 Chorus I Pad
+            {0.47, 1, 1, false, 2, 0, 0.00f, false, true}, // J6P 04 Chorus II Pad
+            {0.58, 1, 2, true, 1, 0, 0.00f, false, true},  // J6P 05 Sub Chorus I
+            {0.66, 1, 3, false, 0, 0, 0.00f, false, true}, // J6P 06 Bright Brass
+            {0.78, 2, 1, false, 2, 0, 0.00f, false, true}, // J6P 07 Air Saw
+            {0.08, 0, 0, true, 0, 0, 0.00f, false, true},  // J6P 08 Deep Sub
+            {1.00, 3, 0, false, 1, 0, 0.00f, false, true}, // J6P 09 Glass Chorus
+            {0.28, 0, 3, true, 2, 0, 0.00f, false, true},  // J6P 10 Dark Sub Chorus
+            {0.47, 1, 1, false, 1, 0, 0.45f, true, true},  // J6P 11 PWM LFO Saw
+            {0.78, 2, 1, false, 2, 1, 0.30f, true, false}, // J6P 12 PWM Man Square
+            {0.00, 0, 0, true, 2, 2, 0.60f, true, false},  // J6P 13 PWM Env Pulse
+            {0.34, 1, 0, true, 1, 0, 0.00f, true, false},  // J6P 14 Pure Pulse Chorus
+        };
 
-                const float hpf = juce::jlimit(0.0f, 1.0f, row[j6Hpf].getFloatValue());
-                const int step  = juce::jlimit(0, 3, (int)std::floor(hpf * 3.0f));
-                hpfSteps.addIfNotAlreadyThere(juce::String(step));
-                if (std::abs(hpf * 3.0f - (float)step) > 1.0e-6f)
-                    anyFractionalHpf = true;
+        if (rows.size() != std::size(kContract))
+        {
+            expect(false, "el CSV trae " + juce::String((int)rows.size()) + " filas; el contrato declara " + juce::String((int)std::size(kContract)));
+            return;
+        }
 
-                chorusValues.addIfNotAlreadyThere(row[j6Chorus].trim());
+        // El CSV, fila a fila, contra el contrato.
+        for (int i = 0; i < (int)rows.size(); ++i)
+        {
+            const auto& row          = rows[(size_t)i];
+            const auto& c            = kContract[i];
+            const juce::String patch = "patch " + juce::String(i) + " (" + row[j6Name].trim() + ")";
 
-                if (row[j6SubEnabled].getIntValue() != 0)
-                    subOn = true;
-                else
-                    subOff = true;
+            RenderRig rig;
+            rig.setModel(0);
+            applyJ6Patch(rig.params, row);
+            const SynthParams& p = rig.params;
 
-                const juce::String combo = juce::String(step) + "|" + (row[j6SubEnabled].getIntValue() != 0 ? juce::String("on") : juce::String("off")) + "|" + row[j6Chorus].trim();
-                hpfSubChorusCombos.addIfNotAlreadyThere(combo);
-
-                if (row[j6DcoPwm].getFloatValue() != 0.0f) anyPwm = true;
-                if (row[j6Pulse].getIntValue() != 0) anyPulse = true;
-            }
-
-            expectEquals(hpfValues.size(), 10, "HPF continuo: diez puntos");
-            expectEquals(hpfSteps.size(), 4, "HPF: los cuatro escalones");
-            expect(anyFractionalHpf, "HPF: hay posiciones entre escalones");
-            expectEquals(chorusValues.size(), 3, "chorus: off/I/II");
-            expect(subOn && subOff, "sub: encendido y apagado");
-            expect(!anyPwm && !anyPulse, "banco sin PWM ni pulso");
-
-            logMessage("Combinaciones HPF/sub/chorus: " + juce::String(hpfSubChorusCombos.size()));
-            expectEquals(hpfSubChorusCombos.size(), 9,
-                         "las 9 combinaciones HPF(escalon)/sub/chorus del banco estan presentes");
+            expectWithinAbsoluteError(row[j6Hpf].getFloatValue(), (float)c.hpf, 1.0e-6f,
+                                      patch + ": HPF del contrato");
+            expectEquals(p.hpfFreq, c.step, patch + ": escalon del contrato");
+            const int band = juce::jlimit(0, 3, (int)std::floor(p.hpfFreqFine * 4.0f));
+            expectEquals(band, c.band,
+                         patch + ": banda de fraccion (fraccion " + juce::String(p.hpfFreqFine, 3) + ")");
+            expect((row[j6SubEnabled].getIntValue() != 0) == c.sub,
+                   patch + ": sub del contrato");
+            expectEquals(row[j6Chorus].getIntValue(), c.chorus, patch + ": chorus del contrato");
+            expectEquals(row[j6PwmMode].getIntValue(), c.pwmMode,
+                         patch + ": pwmMode del contrato");
+            expectWithinAbsoluteError(p.pwmAmount, c.dcoPwm, 1.0e-6f,
+                                      patch + ": dcoPwm del contrato");
+            expectEquals(p.pwmMode, c.pwmMode, patch + ": pwmMode mapeado");
+            expect(p.pulseOn == c.pulse, patch + ": onda de pulso del contrato");
+            expect(p.sawOn == c.saw, patch + ": diente de sierra del contrato");
+            expect(p.pulseOn || p.sawOn, patch + ": el DCO tiene una fuente encendida");
         }
 
         beginTest("banco completo contra la linea base");
@@ -1899,12 +2297,11 @@ public:
         }
 
         const auto summary = renderPatchBank(0, "J6PATCH",
-                                             requireBaseline("Tests/baseline/j6_patches_baseline.csv"),
-                                             cases);
+                                             requireFile("Tests/baseline/j6_patches_baseline.csv"), cases);
 
         logMessage("Huellas distintas: " + juce::String(summary.distinctPrints.size()) + "/" + juce::String(rows.size()));
         expectEquals(summary.distinctPrints.size(), (int)rows.size(),
-                     "los 10 patches suenan distintos");
+                     "los 14 patches suenan distintos");
 
         logMessage(summary.haveBaseline
                        ? "Comparados " + juce::String(summary.checked) + " patches contra la linea base"
@@ -1922,7 +2319,7 @@ static Juno6PatchBenchTests juno6PatchBenchTestsInstance;
  * fabrica nativo; el unico volcado externo conocido (`juno6.patches`) no se
  * puede redistribuir. El corpus del 60 ya esta en el repo (GPL-3), cubre el
  * panel comun y es material real, no un barrido sintetico. El HPF se adapta
- * como posicion de panel (paso/3) y el banco sintetico de 10 patches conserva
+ * como posicion de panel (paso/3) y el banco sintetico de 14 patches conserva
  * la cobertura del HPF continuo. Baseline propia: no se mezcla con la del 60.
  */
 class Juno6FromJ60PatchBenchTests : public PatchBenchTestBase
@@ -1935,23 +2332,10 @@ public:
     {
         beginTest("mapeo del patch real del 60 al motor del 6");
 
-        const auto load = loadJ60PatchRows(j60PatchCsvFile(), "Tests/fixtures/Juno60.csv");
-        const auto gate = fixtureLoadGate(load);
+        const auto rows = loadBankRows(kJ60Fixture, "el banco J60 para el J6");
 
-        if (gate != FixtureGate::Run)
-        {
-            if (gate == FixtureGate::Missing)
-            {
-                // Fail-closed: el fixture esta versionado. Solo se omite con el flag.
-                requireRepoFile("Tests/fixtures/Juno60.csv");
-                return;
-            }
-
-            expect(false, "el banco J60 para el J6 existe pero esta mal formado: " + load.error);
+        if (rows.empty())
             return;
-        }
-
-        const auto rows = load.rows;
 
         expectEquals((int)rows.size(), 56, "el corpus real del 60 trae 56 patches");
 
@@ -1994,8 +2378,7 @@ public:
         }
 
         const auto summary = renderPatchBank(0, "J6FROMJ60PATCH",
-                                             requireBaseline("Tests/baseline/j6_from_j60_patches_baseline.csv"),
-                                             cases);
+                                             requireFile("Tests/baseline/j6_from_j60_patches_baseline.csv"), cases);
 
         logMessage("Huellas distintas J6/J60: " + juce::String(summary.distinctPrints.size()) + "/" + juce::String(rows.size()));
         expectEquals(summary.distinctPrints.size(), (int)rows.size(),
@@ -2014,9 +2397,249 @@ public:
 static Juno6FromJ60PatchBenchTests juno6FromJ60PatchBenchTestsInstance;
 
 /**
+ * Regresion de ataque del Juno-6: dos patches identicos salvo `attack`
+ * (0,01 frente a 0,45 del mando de ENV Attack) en el mismo motor.
+ *
+ * Vive aparte de los dos bancos y no toca ninguno de sus fixtures: fabrica sus
+ * dos casos aqui, asi que no depende de una fila del CSV ni del contrato del
+ * banco, y anadir o quitar patches no la mueve. Tampoco compara contra linea
+ * base: lo que afirma es una separacion entre dos renders, no un valor
+ * congelado, y por eso no hay nada que regenerar cuando cambie la calibracion.
+ *
+ * La magnitud que se mira es la ventana de ataque (10-40 ms): el ataque corto
+ * ya esta en regimen ahi y el largo va por la mitad. `impulse` mira la subida
+ * relativa de esa misma region (RMS 70-80 ms sobre 10-20 ms) y se imprime al
+ * lado, pero la prueba sigue siendo `attackRms`, que no depende del nivel.
+ */
+class Juno6AttackRegressionTests : public FixturePolicyTestBase
+{
+public:
+    Juno6AttackRegressionTests()
+        : FixturePolicyTestBase("Juno6AttackRegression") {}
+
+    void runTest() override
+    {
+        beginTest("dos patches identicos salvo ENV Attack");
+
+        // Patch literal y comun: entre los dos renders solo cambia el ataque.
+        auto applyPatch = [](SynthParams& p, float attack) {
+            p.sawOn       = true;
+            p.pulseOn     = false;
+            p.subOscLevel = 0.6f;
+            p.noiseLevel  = 0.0f;
+            p.hpfFreq     = 0;
+            p.hpfFreqFine = 0.0f;
+            p.vcfFreq     = 0.6f;
+            p.resonance   = 0.20f;
+            p.envAmount   = 0.35f;
+            p.lfoToDCO    = 0.0f;
+            p.lfoToVCF    = 0.0f;
+            p.chorusMode  = 0;
+            p.vcaMode     = 0;
+            p.attack      = attack;
+            p.decay       = 0.60f;
+            p.sustain     = 0.80f;
+            p.release     = 0.30f;
+        };
+
+        // La identidad se comprueba sobre los params ya mapeados, no sobre el
+        // literal: si alguien toca el patch, el fallo dice en que campo.
+        {
+            RenderRig shortRig;
+            RenderRig longRig;
+            shortRig.setModel(0);
+            longRig.setModel(0);
+            applyPatch(shortRig.params, 0.01f);
+            applyPatch(longRig.params, 0.45f);
+
+            const SynthParams& a = shortRig.params;
+            const SynthParams& b = longRig.params;
+
+            expectWithinAbsoluteError(a.attack, 0.01f, 1.0e-6f, "ataque corto del caso");
+            expectWithinAbsoluteError(b.attack, 0.45f, 1.0e-6f, "ataque largo del caso");
+
+            expectWithinAbsoluteError(a.decay, b.decay, 1.0e-6f, "mismo decay");
+            expectWithinAbsoluteError(a.sustain, b.sustain, 1.0e-6f, "mismo sustain");
+            expectWithinAbsoluteError(a.release, b.release, 1.0e-6f, "mismo release");
+            expectWithinAbsoluteError(a.vcfFreq, b.vcfFreq, 1.0e-6f, "mismo VCF Freq");
+            expectWithinAbsoluteError(a.resonance, b.resonance, 1.0e-6f, "misma resonancia");
+            expectWithinAbsoluteError(a.envAmount, b.envAmount, 1.0e-6f, "mismo VCF Env");
+            expectWithinAbsoluteError(a.hpfFreqFine, b.hpfFreqFine, 1.0e-6f, "mismo HPF");
+            expectEquals(a.hpfFreq, b.hpfFreq, "mismo escalon de HPF");
+            expectEquals(a.chorusMode, b.chorusMode, "mismo chorus");
+            expect(a.sawOn == b.sawOn && a.pulseOn == b.pulseOn, "mismas ondas");
+        }
+
+        const auto render = [&applyPatch](float attack) {
+            return renderFingerprint(0, [applyPatch, attack](SynthParams& p) { applyPatch(p, attack); }, RenderRig::kPatchSecond, false);
+        };
+
+        const Fingerprint kShort = render(0.01f);
+        const Fingerprint kLong  = render(0.45f);
+
+        logMessage("J6ATTACK,0.01,attackRms=" + juce::String(kShort.attackRms, 8) + ",impulse=" + juce::String(kShort.impulse, 8) + ",rms=" + juce::String(kShort.rms, 8));
+        logMessage("J6ATTACK,0.45,attackRms=" + juce::String(kLong.attackRms, 8) + ",impulse=" + juce::String(kLong.impulse, 8) + ",rms=" + juce::String(kLong.rms, 8));
+
+        // Los dos renders son validos y audibles, para que la separacion no
+        // venga de un caso muerto.
+        expectSaneFingerprint(*this, "ataque 0,01", kShort, "sin desbordar (pico < 1.2 con -12 dB)");
+        expectSaneFingerprint(*this, "ataque 0,45", kLong, "sin desbordar (pico < 1.2 con -12 dB)");
+
+        // La ventana de ataque tiene que separarlos con holgura: `attack` es la
+        // posicion del mando, no segundos (0,45 -> tau ~88 ms), asi que a los
+        // 40 ms la envolvente lenta aun va por la mitad y la rapida ya esta
+        // arriba. El factor 2 es el margen minimo que se exige, no el valor
+        // medido (el log trae los dos numeros).
+        expect(kShort.attackRms > 2.0 * kLong.attackRms,
+               "la ventana de ataque separa 0,01 s de 0,45 s: " + juce::String(kShort.attackRms, 6) + " vs " + juce::String(kLong.attackRms, 6));
+
+        // `impulse` (subida del envolvente pasada la ventana DC) sale al lado en
+        // el log: el ataque lento sigue subiendo y el corto ya cae, asi que es la
+        // otra cara de la separacion. La prueba sigue siendo `attackRms`.
+        logMessage("J6ATTACK: impulse (subida 70-80 / 10-20 ms) = " + juce::String(kShort.impulse, 8) + " vs " + juce::String(kLong.impulse, 8));
+
+        // Aislamiento: `impulse` es una subida, asi que tiene que crecer con el
+        // mando de ataque del 6, no solo separar los dos extremos. Se comprueba
+        // en seis posiciones; el 0,1 % de margen deja pasar los dos ataques mas
+        // rapidos, que ya estan arriba a los 10-20 ms y comparten meseta.
+        juce::String sweep;
+        double previousRise = 0.0;
+        for (const float attack : {0.01f, 0.10f, 0.20f, 0.35f, 0.45f, 0.60f})
+        {
+            const double rise = render(attack).impulse;
+            expect(rise >= previousRise * 0.999,
+                   "impulse crece con el ataque del 6 (posicion " + juce::String(attack, 2) + "): " + juce::String(rise, 6));
+            previousRise = rise;
+            sweep << juce::String(attack, 2) << "=" << juce::String(rise, 6) << " ";
+        }
+        logMessage("J6ATTACK barrido: " + sweep);
+    }
+};
+
+static Juno6AttackRegressionTests juno6AttackRegressionTestsInstance;
+
+namespace
+{
+
+/** Un registro del `juno6.patches`: 34 doubles en el offset 8 de 280 bytes. */
+constexpr int kJ6LocalFields      = 34;
+constexpr int kJ6LocalRecordBytes = 280;
+constexpr int kJ6LocalFieldOffset = 8;
+
+void readJ6LocalRecord(const char* raw, int index, double (&v)[kJ6LocalFields])
+{
+    std::memcpy(v,
+                raw + (size_t)index * kJ6LocalRecordBytes + (size_t)kJ6LocalFieldOffset,
+                sizeof(double) * (size_t)kJ6LocalFields);
+}
+
+/**
+ * Forma de los 34 campos de un registro. Vacio = valido; si no, campo y motivo.
+ *
+ * El volcado no se versiona, asi que esto es lo que impide que un fichero
+ * cualquiera de 28.000 bytes se mapee como si fuera un Juno-6. Los indices y
+ * dominios son los que consume el mapeo del banco, contrastados con el volcado
+ * de Ultramaster (los deslizadores llegan a 0,992: [0,1] no recorta lo medido):
+ *
+ *   11,15,16,17,23,27,32,33  interruptores y coro -> {0,1}
+ *   14                       pwmMode              -> -1/0/1 (el mapeo lo lleva a 2/1/0)
+ *   3                        volume               -> [0,1]
+ *   4                        octava               -> [0,2]
+ *   9,10,12,13,18,19,20,21,22,24,25,26,28,29,30,31  deslizadores -> [0,1]
+ *   0..2 y 5..8              sin uso en el mapeo; solo se exige que sean finitos.
+ */
+juce::String validateJ6LocalRecord(const double (&v)[kJ6LocalFields], int index)
+{
+    const juce::String field = "registro " + juce::String(index) + ", campo ";
+
+    for (int f = 0; f < kJ6LocalFields; ++f)
+        if (!std::isfinite(v[f]))
+            return field + juce::String(f) + ": no finito (" + juce::String(v[f]) + ")";
+
+    static const int kBinaryFields[] = {11, 15, 16, 17, 23, 27, 32, 33};
+    for (const int f : kBinaryFields)
+        if (v[f] != 0.0 && v[f] != 1.0)
+            return field + juce::String(f) + ": binario fuera de {0,1} (" + juce::String(v[f]) + ")";
+
+    if (!(v[14] == -1.0 || v[14] == 0.0 || v[14] == 1.0))
+        return field + "14: pwmMode fuera de {-1,0,1} (" + juce::String(v[14]) + ")";
+
+    if (v[3] < 0.0 || v[3] > 1.0)
+        return field + "3: volume fuera de [0,1] (" + juce::String(v[3]) + ")";
+
+    if (v[4] < 0.0 || v[4] > 2.0)
+        return field + "4: octava fuera de [0,2] (" + juce::String(v[4]) + ")";
+
+    static const int kSliderFields[] = {9, 10, 12, 13, 18, 19, 20, 21, 22,
+                                        24, 25, 26, 28, 29, 30, 31};
+    for (const int f : kSliderFields)
+        if (v[f] < 0.0 || v[f] > 1.0)
+            return field + juce::String(f) + ": deslizador fuera de [0,1] (" + juce::String(v[f]) + ")";
+
+    return {};
+}
+
+/** Fila del banco local para `applyJ6Patch`, con el orden del volcado. */
+juce::StringArray rowFromRecord(const double (&v)[kJ6LocalFields], int index)
+{
+    auto D = [&v](int f) {
+        return juce::String(v[f], 9);
+    };
+    auto B = [&v](int f) {
+        return juce::String(v[f] != 0.0 ? 1 : 0);
+    };
+
+    juce::StringArray row;
+    row.add(juce::String(index));
+    row.add("J6L " + juce::String(index + 1).paddedLeft('0', 3));
+    row.add(D(3));  // volume
+    row.add(D(4));  // octaveTranspose
+    row.add(D(9));  // lfoRate
+    row.add(D(10)); // lfoDelay
+    row.add(B(11)); // lfoMode
+    row.add(D(12)); // dcoLfo
+    row.add(D(13)); // dcoPwm
+    const int pwmMode = v[14] < -0.5 ? 2 : (v[14] > 0.5 ? 0 : 1);
+    row.add(juce::String(pwmMode));
+    row.add(B(15)); // pulse
+    row.add(B(16)); // saw
+    row.add(B(17)); // subEnabled
+    row.add(D(18)); // sub
+    row.add(D(19)); // noise
+    row.add(D(20)); // hpf
+    row.add(D(21)); // vcfFreq
+    row.add(D(22)); // vcfRes
+    row.add(B(23)); // vcfPolarity
+    row.add(D(24)); // vcfEnv
+    row.add(D(25)); // vcfLfo
+    row.add(D(26)); // vcfKey
+    row.add(B(27)); // vcaMode
+    row.add(D(28)); // attack
+    row.add(D(29)); // decay
+    row.add(D(31)); // sustain (swap del volcado)
+    row.add(D(30)); // release (swap del volcado)
+    const int chorusMode = (v[32] != 0.0 ? 1 : 0) + (v[33] != 0.0 ? 2 : 0);
+    row.add(juce::String(chorusMode));
+    return row;
+}
+
+} // namespace
+
+/**
  * Banco local opcional: lee un `juno6.patches` de 100 x 280 bytes desde una
  * ruta externa. No copia el fichero ni crea una linea base en el repo; si la
  * variable no esta definida o el fichero no existe, el test termina sin fallar.
+ *
+ * El binario no viaja: lo que lo identifica es su tamano y su SHA-256, que se
+ * emiten en la salida (`J6LOCALPATCH: ...`) y se registran como primera linea
+ * de su linea base (`# juno6.patches,bytes=...,sha256=...`). Si el fichero
+ * cambia, la linea base deja de ser la suya y eso se detecta.
+ *
+ * Tres puertas antes de aceptar el volcado: tamano (100 x 280), forma de
+ * los 34 campos de cada registro (`validateJ6LocalRecord`) y huellas
+ * distintas (100 registros, 100 huellas). La forma rechaza numeros no
+ * finitos o fuera de dominio; las huellas rechazan un relleno que pase la
+ * forma, como un volcado de ceros.
  */
 class Juno6LocalPatchBenchTests : public PatchBenchTestBase
 {
@@ -2048,13 +2671,48 @@ public:
             return;
         }
 
-        constexpr size_t kRecordBytes = 280;
-        constexpr int kRecordCount    = 100;
-        if (bytes.getSize() != kRecordBytes * kRecordCount)
+        constexpr int kRecordCount = 100;
+        if (bytes.getSize() != (size_t)kJ6LocalRecordBytes * (size_t)kRecordCount)
         {
             expect(false, "juno6.patches debe medir 28.000 bytes (100 x 280); mide " + juce::String((int)bytes.getSize()));
             return;
         }
+
+        const auto* raw = static_cast<const char*>(bytes.getData());
+
+        std::vector<PatchBenchTestBase::Case> cases;
+        cases.reserve((size_t)kRecordCount);
+
+        // Puerta 2: forma de los 34 campos en CADA registro. Construir la fila
+        // no aplica el patch; la validacion termina antes de renderizar nada.
+        for (int i = 0; i < kRecordCount; ++i)
+        {
+            double v[kJ6LocalFields] = {};
+            readJ6LocalRecord(raw, i, v);
+
+            const juce::String error = validateJ6LocalRecord(v, i);
+            if (error.isNotEmpty())
+            {
+                expect(false, "volcado local con forma inesperada: " + error);
+                return;
+            }
+
+            const juce::StringArray row = rowFromRecord(v, i);
+            const juce::String key      = juce::String(i) + "," + row[j6Name].trim();
+
+            cases.push_back({key, juce::String(i),
+                             [row](SynthParams& p) {
+                                 applyJ6Patch(p, row);
+                             }});
+        }
+
+        // Identidad del binario: tamano y SHA-256. El `.patches` no se copia al
+        // repo; esto es lo que viaja a la linea base para saber de que volcado
+        // salieron las 100 huellas.
+        const auto binaryHash         = test_support::sha256Hex(bytes.getData(), bytes.getSize());
+        const juce::String binaryLine = "# juno6.patches,bytes=" + juce::String((int)bytes.getSize()) + ",sha256=" + binaryHash;
+
+        logMessage("J6LOCALPATCH: " + patchFile.getFullPathName() + " " + binaryLine);
 
         const juce::String baselineEnv =
             juce::SystemStats::getEnvironmentVariable("JUNO6_PATCHES_BASELINE", {});
@@ -2073,385 +2731,506 @@ public:
             logMessage("ADVERTENCIA: volcado o baseline dentro del repositorio; "
                        "no los commitees (ver .gitignore)");
 
-        const auto* raw = static_cast<const char*>(bytes.getData());
-
-        auto rowFromRecord = [raw](int index) {
-            // Los 34 doubles del registro (offset 8, 8 bytes por campo).
-            double v[34] = {};
-            for (int f = 0; f < 34; ++f)
-                std::memcpy(&v[f], raw + (size_t)index * 280 + 8 + (size_t)f * 8,
-                            sizeof(double));
-
-            auto D = [&v](int f) {
-                return juce::String(v[f], 9);
-            };
-            auto B = [&v](int f) {
-                return juce::String(v[f] != 0.0 ? 1 : 0);
-            };
-
-            juce::StringArray row;
-            row.add(juce::String(index));
-            row.add("J6L " + juce::String(index + 1).paddedLeft('0', 3));
-            row.add(D(3));  // volume
-            row.add(D(4));  // octaveTranspose
-            row.add(D(9));  // lfoRate
-            row.add(D(10)); // lfoDelay
-            row.add(B(11)); // lfoMode
-            row.add(D(12)); // dcoLfo
-            row.add(D(13)); // dcoPwm
-            const int pwmMode = v[14] < -0.5 ? 2 : (v[14] > 0.5 ? 0 : 1);
-            row.add(juce::String(pwmMode));
-            row.add(B(15)); // pulse
-            row.add(B(16)); // saw
-            row.add(B(17)); // subEnabled
-            row.add(D(18)); // sub
-            row.add(D(19)); // noise
-            row.add(D(20)); // hpf
-            row.add(D(21)); // vcfFreq
-            row.add(D(22)); // vcfRes
-            row.add(B(23)); // vcfPolarity
-            row.add(D(24)); // vcfEnv
-            row.add(D(25)); // vcfLfo
-            row.add(D(26)); // vcfKey
-            row.add(B(27)); // vcaMode
-            row.add(D(28)); // attack
-            row.add(D(29)); // decay
-            row.add(D(31)); // sustain (swap del volcado)
-            row.add(D(30)); // release (swap del volcado)
-            const int chorusMode = (v[32] != 0.0 ? 1 : 0) + (v[33] != 0.0 ? 2 : 0);
-            row.add(juce::String(chorusMode));
-            return row;
-        };
-
-        std::vector<PatchBenchTestBase::Case> cases;
-        cases.reserve((size_t)kRecordCount);
-        for (int i = 0; i < kRecordCount; ++i)
+        // Si la linea base registra el binario, tiene que ser este mismo. Si no
+        // lo registra, no cuenta como cobertura verificada: se emite la linea
+        // que hay que anadir, en vez de dar por bueno un volcado cualquiera.
+        if (baselineFile.existsAsFile())
         {
-            const juce::StringArray row = rowFromRecord(i);
-            const juce::String key      = juce::String(i) + "," + row[j6Name].trim();
+            const auto baselineText = baselineFile.loadFileAsString();
+            const auto metadata     = test_support::checkBinaryBaselineMetadata(
+                baselineText, "juno6.patches", bytes.getSize(), binaryHash);
 
-            cases.push_back({key, juce::String(i),
-                             [row](SynthParams& p) {
-                                 applyJ6Patch(p, row);
-                             }});
+            if (!metadata.found)
+            {
+                test_support::recordCoverageFile(getName(), baselineFile.getFileName(),
+                                                 "sin hash del binario");
+                logMessage("SIN VERIFICAR: la linea base no registra el binario; anade como primera linea: " + binaryLine);
+            }
+            else
+            {
+                expect(metadata.problems.isEmpty(), metadata.problems.joinIntoString(" | "));
+            }
         }
 
-        const auto summary = renderPatchBank(0, "LOCALJ6PATCH", baselineFile, cases);
+        // `seedIfMissing`: si el script pasa una linea base temporal que aun no
+        // existe, el banco la escribe con esta misma pasada y la compara, sin
+        // necesidad de una segunda ejecucion.
+        const auto summary = renderPatchBank(0, "LOCALJ6PATCH", baselineFile, cases, true);
 
         logMessage(summary.haveBaseline
                        ? "Comparados " + juce::String(summary.checked) + " patches locales contra la linea base"
                        : "Linea base local ausente: no se compara, solo se emite la huella");
+
+        // Puerta 3: 100 registros tienen que dar 100 huellas. Un volcado de
+        // ceros (o cualquier relleno con forma valida) pasa el resto de los
+        // chequeos y muere aqui.
+        logMessage("Huellas distintas: " + juce::String(summary.distinctPrints.size()) + "/" + juce::String(kRecordCount));
+        expectEquals(summary.distinctPrints.size(), kRecordCount,
+                     "el volcado local no puede repetir huellas: 100 registros, 100 huellas");
     }
 };
 
 static Juno6LocalPatchBenchTests juno6LocalPatchBenchTestsInstance;
 
 /**
- * Contrato de cabecera del fixture del 60.
+ * Forma del volcado local y swap sustain/release.
  *
- * El banco lee las columnas por posicion, asi que la cabecera no es decorativa:
- * si dos columnas se intercambian o una se etiqueta distinto, el banco mediria
- * otro patch sin avisar. Aqui se fija que se validan LAS 28, y que un CSV
- * desordenado o mal etiquetado no carga.
+ * El banco local solo corre cuando hay `JUNO6_PATCHES_PATH` en el entorno, asi
+ * que esto fija en memoria lo que de otro modo solo se probaria con el fichero
+ * delante: que la forma de los 34 campos se valide campo a campo y que
+ * sustain/release se lean en el orden del volcado (sustain = campo 31, release =
+ * campo 30), no en el orden del CSV del motor.
  */
-class J60HeaderContractTests : public FixturePolicyTestBase
+class J6LocalDumpShapeTests : public FixturePolicyTestBase
 {
 public:
-    J60HeaderContractTests()
-        : FixturePolicyTestBase("J60HeaderContract", "Integration") {}
+    J6LocalDumpShapeTests()
+        : FixturePolicyTestBase("J6LocalDumpShape", "Integration") {}
 
-    static juce::StringArray expectedHeader()
+    /** Registro con todos los campos dentro de dominio. */
+    static void fillValidRecord(double (&v)[kJ6LocalFields])
+    {
+        for (int f = 0; f < kJ6LocalFields; ++f)
+            v[f] = 0.0;
+
+        v[3]  = 0.75; // volume
+        v[4]  = 2.0;  // octava
+        v[9]  = 0.25; // lfoRate
+        v[10] = 0.50; // lfoDelay
+        v[11] = 1.0;  // lfoMode
+        v[12] = 0.30; // dcoLfo
+        v[13] = 0.40; // dcoPwm
+        v[14] = -1.0; // pwmMode -> 2 (ENV)
+        v[15] = 0.0;  // pulse
+        v[16] = 1.0;  // saw
+        v[17] = 1.0;  // subEnabled
+        v[18] = 0.60; // sub
+        v[19] = 0.10; // noise
+        v[20] = 0.25; // hpf
+        v[21] = 0.70; // vcfFreq
+        v[22] = 0.20; // vcfRes
+        v[23] = 1.0;  // vcfPolarity
+        v[24] = 0.45; // vcfEnv
+        v[25] = 0.05; // vcfLfo
+        v[26] = 0.90; // vcfKey
+        v[27] = 1.0;  // vcaMode
+        v[28] = 0.10; // attack
+        v[29] = 0.35; // decay
+        v[30] = 0.20; // release (swap: el volcado lo guarda antes)
+        v[31] = 0.80; // sustain (swap)
+        v[32] = 1.0;  // coro I
+        v[33] = 1.0;  // coro II
+    }
+
+    void runTest() override
+    {
+        beginTest("Un registro valido pasa la forma y mapea sustain/release con el swap");
+        {
+            double v[kJ6LocalFields] = {};
+            fillValidRecord(v);
+
+            const juce::String error = validateJ6LocalRecord(v, 7);
+            expect(error.isEmpty(), "registro valido: " + error);
+
+            const juce::StringArray row = rowFromRecord(v, 7);
+            expectEquals((int)row.size(), (int)j6ColumnCount, "28 columnas para applyJ6Patch");
+
+            SynthParams p;
+            applyJ6Patch(p, row);
+
+            expectWithinAbsoluteError(p.sustain, 0.80f, 1.0e-6f,
+                                      "sustain = campo 31 (swap del volcado)");
+            expectWithinAbsoluteError(p.release, 0.20f, 1.0e-6f,
+                                      "release = campo 30 (swap del volcado)");
+            expectWithinAbsoluteError(p.attack, 0.10f, 1.0e-6f, "attack = campo 28");
+            expectWithinAbsoluteError(p.decay, 0.35f, 1.0e-6f, "decay = campo 29");
+            expectEquals((int)p.pwmMode, 2, "pwmMode -1 -> 2 (ENV)");
+            expectEquals((int)p.chorusMode, 3, "coro I+II = 3");
+            expectEquals(p.hpfFreq, 0, "hpf 0,25 -> posicion 0");
+            expectWithinAbsoluteError(p.hpfFreqFine, 0.75f, 1.0e-6f,
+                                      "hpf 0,25 -> fraccion 0,75");
+        }
+
+        beginTest("Un campo fuera de forma se rechaza nombrando el indice");
+        {
+            struct Mutation
+            {
+                int field;
+                double value;
+                const char* what;
+            };
+
+            // Una mutacion por rama de validateJ6LocalRecord; las variantes
+            // del mismo dominio no anaden una rama nueva.
+            const Mutation mutations[] = {
+                {0, std::numeric_limits<double>::quiet_NaN(), "NaN en un campo sin uso"},
+                {11, 2.0, "binario = 2"},
+                {14, 0.5, "pwmMode intermedio"},
+                {3, 1.2, "volume > 1"},
+                {4, -1.0, "octava negativa"},
+                {21, 1.5, "vcfFreq > 1"},
+            };
+
+            for (const auto& m : mutations)
+            {
+                double v[kJ6LocalFields] = {};
+                fillValidRecord(v);
+                v[m.field] = m.value;
+
+                const juce::String error = validateJ6LocalRecord(v, 3);
+                expect(error.isNotEmpty(), juce::String(m.what) + ": se rechaza");
+                expect(error.contains("campo " + juce::String(m.field)),
+                       juce::String(m.what) + ": nombra el campo " + juce::String(m.field) + " (" + error + ")");
+            }
+        }
+
+        beginTest("Un registro de ceros pasa la forma: por eso hace falta exigir huellas");
+        {
+            double zeros[kJ6LocalFields] = {};
+            const juce::String error     = validateJ6LocalRecord(zeros, 0);
+            expect(error.isEmpty(),
+                   "todo cero es una forma valida (lo rechaza la puerta de huellas): " + error);
+        }
+    }
+};
+
+static J6LocalDumpShapeTests j6LocalDumpShapeTestsInstance;
+
+/**
+ * Contrato de cabecera de los tres fixtures de patches.
+ *
+ * Todas las tablas se leen por POSICION (`c[cLfoRate]`, `c[j6Hpf]`, ...), asi
+ * que la cabecera no es decorativa: si dos columnas se intercambian o una se
+ * etiqueta distinto, el banco mediria otro patch sin avisar. Aqui se fija, para
+ * cada fixture y con SU tabla, que se validan TODAS las etiquetas y que un CSV
+ * desordenado o mal etiquetado no llega a producir filas. El fixture del repo no
+ * se toca: las copias van a %TEMP%.
+ */
+class PatchHeaderContractTests : public FixturePolicyTestBase
+{
+public:
+    PatchHeaderContractTests()
+        : FixturePolicyTestBase("PatchHeaderContract", "Integration") {}
+
+    /** Las dos columnas que se intercambian no son `name` ni `chorus`: el CSV
+        conserva esas dos etiquetas en su sitio y aun asi no puede cargar. */
+    struct Case
+    {
+        const PatchFixture* fixture;
+        int swapA;
+        int swapB;
+    };
+
+    static std::vector<Case> cases()
+    {
+        return {{&kJ60Fixture, cLfoRate, cLfoDelay},
+                {&kJ6Fixture, j6LfoRate, j6LfoDelay},
+                {&kJ106KrFixture, j106KrLfoRate, j106KrLfoDelay}};
+    }
+
+    /** La cabecera esperada, tal cual, para compararla contra el contrato del
+        propio fixture (asi la tabla se prueba contra si misma, que es lo que
+        pide el banco: la tabla es el contrato). */
+    static juce::StringArray expectedHeader(const PatchFixture& f)
     {
         juce::StringArray header;
-        for (int i = 0; i < cColumnCount; ++i)
-            header.add(j60HeaderNames[i]);
+        for (int i = 0; i < f.columns; ++i)
+            if (f.headerNames[i] != nullptr)
+                header.add(f.headerNames[i]);
 
         return header;
     }
 
-    static juce::File tempFile(const juce::String& name, const juce::String& text)
+    /** El contrato de cabecera del fixture, con su etiqueta: el banco mira lo
+        mismo que `loadPatchFixture`, sin pasar por disco. */
+    static bool headerOk(const PatchFixture& f, const juce::StringArray& headers, juce::String& error)
     {
-        auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                       .getChildFile("ABDJUNiO601_j60_header");
-        dir.createDirectory();
+        return validateHeaderNames(headers, f.headerNames, f.columns, f.path, error);
+    }
 
-        const auto file = dir.getChildFile(name);
-        file.replaceWithText(text);
-        return file;
+    /** La cabecera tal como la ve el lector estricto: el contrato de nombres no
+        tiene que caerse porque una fila este mal, asi que solo se comparan las
+        etiquetas. */
+    static juce::StringArray realHeader(const PatchFixture& f)
+    {
+        test_support::StrictCsvSpec spec;
+        spec.expectedColumns = f.columns;
+        spec.label           = f.path;
+
+        return test_support::readStrictCsv(f.file(), spec).headers;
+    }
+
+    /** Copia el CSV real con dos columnas intercambiadas -cabecera y primera
+        fila-, con `name` y `chorus` en su sitio: mismo ancho, otro orden. */
+    static juce::File swappedCopy(juce::UnitTest& t, const Case& c)
+    {
+        const auto swapColumns = [&c](juce::StringArray& cells) {
+            std::swap(cells.getReference(c.swapA), cells.getReference(c.swapB));
+        };
+
+        return editedFixtureCopy(t, *c.fixture, "patch_header",
+                                 juce::File(c.fixture->path).getFileNameWithoutExtension() + "_swapped.csv",
+                                 FixtureEdit::headerAndFirstRow, swapColumns);
     }
 
     void runTest() override
     {
-        beginTest("El contrato tiene 28 etiquetas, todas con nombre y sin repetir");
+        for (const auto& c : cases())
         {
-            expectEquals((int)std::size(j60HeaderNames), cColumnCount, "28 entradas en el contrato");
+            const auto& f = *c.fixture;
+            const juce::String label(f.path);
 
-            juce::StringArray seen;
-            for (int i = 0; i < cColumnCount; ++i)
+            beginTest(label + ": la tabla del contrato esta completa y sin repetidos");
             {
-                const juce::String name = j60HeaderNames[i];
-                expect(name.isNotEmpty(), "la columna " + juce::String(i) + " tiene nombre");
-                expect(!seen.contains(name), "sin etiquetas repetidas: " + name);
-                seen.add(name);
-            }
-        }
+                juce::StringArray seen;
 
-        beginTest("La cabecera real del fixture cumple el contrato");
-        {
-            juce::String error;
-            expect(validateJ60Header(expectedHeader(), error),
-                   "la cabecera esperada pasa: " + error);
-
-            const auto file = j60PatchCsvFile();
-            expect(file.existsAsFile(), "el fixture esta en el repo");
-
-            if (!file.existsAsFile())
-                return;
-
-            test_support::StrictCsvSpec spec;
-            spec.label = "Tests/fixtures/Juno60.csv";
-
-            const auto csv = test_support::readStrictCsv(file, spec);
-            expect(csv.ok(), "el fixture se lee: " + csv.error);
-
-            if (csv.ok())
-                expect(validateJ60Header(csv.headers, error),
-                       "la cabecera del CSV coincide con el contrato: " + error);
-        }
-
-        beginTest("Dos columnas intercambiadas se rechazan");
-        {
-            auto swapped = expectedHeader();
-            swapped.swap(3, 4); // LFO Rate <-> LFO Delay
-
-            juce::String error;
-            expect(!validateJ60Header(swapped, error), "el orden de las columnas importa");
-            expect(error.contains("columna 3"), "el error senala la columna: " + error);
-            expect(error.contains("LFO Rate"), "y el nombre esperado: " + error);
-            expect(error.contains("esa columna es la 4"),
-                   "y donde esta el nombre que aparecio: " + error);
-        }
-
-        beginTest("Una etiqueta mal escrita se rechaza");
-        {
-            auto renamed = expectedHeader();
-            renamed.set(15, "VCF Frequency"); // el contrato dice "VCF Freq"
-
-            juce::String error;
-            expect(!validateJ60Header(renamed, error), "un nombre distinto no vale");
-            expect(error.contains("columna 15"), "el error senala la columna: " + error);
-            expect(error.contains("VCF Freq") && error.contains("VCF Frequency"),
-                   "y los dos nombres: " + error);
-            expect(!error.contains("esa columna es la"),
-                   "no se reporta como reordenamiento: " + error);
-        }
-
-        beginTest("Una diferencia de mayusculas se rechaza");
-        {
-            auto lower = expectedHeader();
-            lower.set(1, "name"); // el contrato dice "Name"
-
-            juce::String error;
-            expect(!validateJ60Header(lower, error), "la comparacion es literal");
-            expect(error.contains("columna 1"), "el error senala la columna: " + error);
-        }
-
-        beginTest("Faltar o sobrar una columna se rechaza");
-        {
-            auto shortHeader = expectedHeader();
-            shortHeader.remove(27);
-
-            juce::String error;
-            expect(!validateJ60Header(shortHeader, error), "con 27 columnas no vale");
-            expect(error.contains("27"), "el error dice cuantas hay: " + error);
-
-            auto longHeader = expectedHeader();
-            longHeader.add("Extra");
-
-            juce::String anotherError;
-            expect(!validateJ60Header(longHeader, anotherError), "con 29 columnas tampoco");
-            expect(anotherError.contains("29"), "el error dice cuantas hay: " + anotherError);
-        }
-
-        beginTest("Un CSV con dos columnas intercambiadas no carga");
-        {
-            const auto realFile = j60PatchCsvFile();
-            expect(realFile.existsAsFile(), "el fixture esta en el repo");
-
-            if (!realFile.existsAsFile())
-                return; // el fail-closed de la politica ya lo habra senalado
-
-            juce::StringArray lines;
-            realFile.readLines(lines);
-
-            // Intercambia las columnas 3 y 4 en la cabecera y en la primera fila
-            // de datos: el ancho sigue siendo 28, solo cambia el orden.
-            juce::StringArray swappedLines;
-            int swappedRows = 0;
-
-            for (int i = 0; i < lines.size() && swappedRows < 2; ++i)
-            {
-                const auto trimmed = lines[i].trim();
-                if (trimmed.isEmpty() || trimmed.startsWith("#"))
+                for (int col = 0; col < f.columns; ++col)
                 {
-                    swappedLines.add(lines[i]);
-                    continue;
+                    const char* raw = f.headerNames[col];
+                    expect(raw != nullptr, label + ": la columna " + juce::String(col) + " tiene nombre");
+
+                    if (raw == nullptr)
+                        continue;
+
+                    const juce::String name(raw);
+                    expect(name.isNotEmpty(),
+                           label + ": la etiqueta de la columna " + juce::String(col) + " no esta vacia");
+                    // La comparacion ignora mayusculas, asi que la tabla tampoco
+                    // puede tener dos etiquetas que solo difieran en eso.
+                    expect(!seen.contains(name, true), label + ": sin etiquetas repetidas: " + name);
+                    seen.add(name);
                 }
 
-                juce::StringArray cells;
-                cells.addTokens(trimmed, ",", "\"");
-
-                if (cells.size() == cColumnCount)
-                {
-                    cells.swap(3, 4);
-                    ++swappedRows;
-                }
-
-                swappedLines.add(cells.joinIntoString(","));
+                juce::String error;
+                expect(headerOk(f, expectedHeader(f), error), "la cabecera esperada pasa: " + error);
             }
 
-            const auto swappedFile = tempFile("Juno60_swapped.csv",
-                                              swappedLines.joinIntoString("\n"));
+            beginTest(label + ": la cabecera real coincide etiqueta a etiqueta");
+            {
+                expect(f.file().existsAsFile(), label + " esta en el repo");
 
-            const auto load = loadJ60PatchRows(swappedFile);
+                if (!f.file().existsAsFile())
+                    continue; // el fail-closed de la politica ya lo habra senalado
 
-            expect(load.rows.empty(), "un banco con columnas intercambiadas no puede cargar");
-            expect(load.error.contains("columna 3"), "el error senala la columna: " + load.error);
-            expect(load.error.contains("LFO Rate"), "y el nombre esperado: " + load.error);
+                juce::String error;
+                expect(headerOk(f, realHeader(f), error),
+                       label + ": la cabecera del CSV coincide con el contrato: " + error);
+            }
+
+            beginTest(label + ": dos columnas intercambiadas se rechazan");
+            {
+                auto swapped = expectedHeader(f);
+                std::swap(swapped.getReference(c.swapA), swapped.getReference(c.swapB));
+
+                juce::String error;
+                expect(!headerOk(f, swapped, error), "el orden de las columnas importa");
+                expect(error.contains("columna " + juce::String(c.swapA)),
+                       "el error senala la columna: " + error);
+                expect(error.contains("esa columna es la " + juce::String(c.swapB)),
+                       "y donde estaba el nombre que aparecio: " + error);
+            }
+
+            beginTest(label + ": una etiqueta mal escrita se rechaza");
+            {
+                auto renamed = expectedHeader(f);
+                renamed.set(1, "name_mal_escrito"); // el contrato dice "name"/"Name"
+
+                juce::String error;
+                expect(!headerOk(f, renamed, error), "un nombre distinto no vale");
+                expect(error.contains("columna 1"), "el error senala la columna: " + error);
+                expect(!error.contains("esa columna es la"),
+                       "no se reporta como reordenamiento: " + error);
+            }
+
+            beginTest(label + ": una diferencia de mayusculas no rompe el contrato");
+            {
+                // Las cabeceras vienen de otros proyectos: el estilo no cambia
+                // que columna es cual. El orden y el nombre si.
+                auto upper = expectedHeader(f);
+                for (int col = 0; col < upper.size(); ++col)
+                    upper.set(col, upper[col].toUpperCase());
+
+                juce::String error;
+                expect(headerOk(f, upper, error), "las mayusculas no cambian el contrato: " + error);
+            }
+
+            beginTest(label + ": faltar o sobrar una columna se rechaza");
+            {
+                auto shortHeader = expectedHeader(f);
+                shortHeader.remove(f.columns - 1);
+
+                juce::String error;
+                expect(!headerOk(f, shortHeader, error), "con una columna de menos no vale");
+                expect(error.contains(juce::String(f.columns - 1)), "el error dice cuantas hay: " + error);
+
+                auto longHeader = expectedHeader(f);
+                longHeader.add("Extra");
+
+                juce::String anotherError;
+                expect(!headerOk(f, longHeader, anotherError), "con una de mas tampoco");
+                expect(anotherError.contains(juce::String(f.columns + 1)),
+                       "el error dice cuantas hay: " + anotherError);
+            }
+
+            beginTest(label + ": un CSV real desordenado no carga filas");
+            {
+                const auto load = loadPatchFixture(f, swappedCopy(*this, c));
+
+                expect(load.rows.empty(), "un banco con columnas intercambiadas no puede cargar");
+                expect(load.gate == FixtureGate::Malformed,
+                       "existe pero no vale: el banco falla en vez de omitir: " + load.error);
+                expect(load.error.contains("columna " + juce::String(c.swapA)),
+                       "el error senala la columna: " + load.error);
+            }
         }
     }
 };
 
-static J60HeaderContractTests j60HeaderContractTestsInstance;
+static PatchHeaderContractTests patchHeaderContractTestsInstance;
 
 /**
- * El banco del 60 solo se omite cuando el fixture NO esta.
+ * La puerta de los tres fixtures de patches: uno que EXISTE y no valida hace
+ * fallar el banco; uno ausente es lo unico omitible.
  *
- * Si el fichero existe y no valida (columnas de menos, un valor fuera de rango,
- * una cabecera cambiada), el banco tiene que fallar: el flag de fixtures
- * ausentes no puede tapar un CSV roto. El fixture del repo no se toca; se
- * trabaja con copias en %TEMP%.
+ * La puerta (`FixtureGate`) es la misma para los tres, asi que se prueba con los
+ * tres: un CSV con columnas de menos, con una celda no numerica, con un valor
+ * fuera de rango o con una etiqueta mal escrita no puede entrar por la rama del
+ * ausente, y el fixture del repo entra por la rama que ejecuta el banco. El
+ * fixture real no se toca: las copias van a %TEMP%.
  */
-class J60FixtureGateTests : public FixturePolicyTestBase
+class PatchFixtureGateTests : public FixturePolicyTestBase
 {
 public:
-    J60FixtureGateTests()
-        : FixturePolicyTestBase("J60FixtureGate", "Integration") {}
+    PatchFixtureGateTests()
+        : FixturePolicyTestBase("PatchFixtureGate", "Integration") {}
 
-    static juce::File tempDir()
+    /** La celda que se estropea es el HPF: esta en los tres fixtures y su rango
+        no admite "9" (0..3 en el 60 y el KR-106, 0..1 en el 6). */
+    struct Case
     {
-        auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                       .getChildFile("ABDJUNiO601_j60_gate");
-        dir.createDirectory();
-        return dir;
+        const PatchFixture* fixture;
+        int hpfColumn;
+    };
+
+    static std::vector<Case> cases()
+    {
+        return {{&kJ60Fixture, cHpf},
+                {&kJ6Fixture, j6Hpf},
+                {&kJ106KrFixture, j106KrHpf}};
+    }
+
+    /** Un subdirectorio por fixture: las copias de un banco no pisan las del otro. */
+    static juce::String gateLeaf(const PatchFixture& f)
+    {
+        return "gate_" + juce::File(f.path).getFileNameWithoutExtension();
+    }
+
+    /** Copia el CSV real con el HPF de la primera fila fuera de rango: la
+        cabecera y el resto del fichero quedan como estaban, asi que lo unico
+        que puede rechazar el banco es la semantica de la fila. */
+    static juce::File hpfOutOfRangeCopy(juce::UnitTest& t, const Case& c)
+    {
+        const auto breakHpf = [&c](juce::StringArray& cells) {
+            cells.set(c.hpfColumn, "9");
+        };
+
+        return editedFixtureCopy(t, *c.fixture, gateLeaf(*c.fixture), "hpf_fuera.csv",
+                                 FixtureEdit::firstRowOnly, breakHpf);
+    }
+
+    /** La misma celda, pero con texto: se rechaza por no ser un numero, no por
+        el rango, asi que ejercita la otra mitad del validador de fila. */
+    static juce::File hpfNotNumericCopy(juce::UnitTest& t, const Case& c)
+    {
+        const auto breakHpf = [&c](juce::StringArray& cells) {
+            cells.set(c.hpfColumn, "abc");
+        };
+
+        return editedFixtureCopy(t, *c.fixture, gateLeaf(*c.fixture), "hpf_no_numerico.csv",
+                                 FixtureEdit::firstRowOnly, breakHpf);
+    }
+
+    /** Copia el CSV real con una etiqueta de cabecera cambiada y todas las filas
+        intactas: lo unico que puede rechazarla es el contrato de nombres. */
+    static juce::File mislabeledCopy(juce::UnitTest& t, const PatchFixture& f)
+    {
+        const auto renameHeader = [](juce::StringArray& cells) {
+            cells.set(1, "name_mal_escrito"); // el contrato dice Name/name
+        };
+
+        return editedFixtureCopy(t, f, gateLeaf(f), "etiqueta_mal.csv", FixtureEdit::headerOnly,
+                                 renameHeader);
+    }
+
+    /** Un CSV que existe y no vale tiene que dejar el banco en `Malformed`, nunca
+        en la rama omitible: las tres comprobaciones viven en un sitio y no
+        repetidas en cada caso. `needle` vacio cuando el error no nombra columna. */
+    void expectMalformed(const juce::String& label, const PatchFixture& f, const juce::File& copy,
+                         const juce::String& needle)
+    {
+        const auto load = loadPatchFixture(f, copy);
+
+        expect(load.rows.empty(), label + ": no carga ninguna fila");
+        expect(load.gate == FixtureGate::Malformed,
+               label + ": existe y no vale, asi que falla en vez de omitirse: " + load.error);
+
+        if (needle.isNotEmpty())
+            expect(load.error.contains(needle), label + ": el error senala la columna: " + load.error);
     }
 
     void runTest() override
     {
-        beginTest("Un Juno60.csv existente pero mal formado hace fallar el banco");
+        for (const auto& c : cases())
         {
-            // Existe y tiene cabecera, y aun asi no sirve: le faltan 26 columnas.
-            const auto truncated = tempDir().getChildFile("Juno60_truncado.csv");
-            truncated.replaceWithText("Number,Name\n11,Strings 1\n");
+            const auto& f = *c.fixture;
+            const juce::String label(f.path);
 
-            const auto load = loadJ60PatchRows(truncated);
-            expect(!load.fileMissing, "el fichero existe: no es la rama de ausencia");
-            expect(load.rows.empty(), "no carga ninguna fila");
-            expect(load.error.isNotEmpty(), "explica que esta mal: " + load.error);
-            expect(!load.ok(), "el resultado no es correcto");
-            expect(fixtureLoadGate(load) == FixtureGate::Malformed,
-                   "el banco falla en vez de omitir");
-        }
-
-        beginTest("Un valor fuera de rango tambien deja el banco en fallo");
-        {
-            // Copia el fixture real y estropea el HPF de la primera fila.
-            const auto real = j60PatchCsvFile();
-            expect(real.existsAsFile(), "el fixture esta en el repo");
-
-            if (!real.existsAsFile())
-                return;
-
-            juce::StringArray lines;
-            real.readLines(lines);
-
-            juce::StringArray broken;
-            bool headerSeen = false;
-            int patched     = 0;
-
-            for (const auto& line : lines)
+            beginTest(label + ": existente pero con columnas de menos hace fallar el banco");
             {
-                const auto trimmed = line.trim();
-                if (trimmed.isEmpty() || trimmed.startsWith("#"))
-                {
-                    broken.add(line);
-                    continue;
-                }
+                // Existe y tiene cabecera, y aun asi no sirve: le faltan columnas.
+                const auto truncated = tempFixtureCsv(gateLeaf(f), "truncado.csv",
+                                                      juce::String(f.headerNames[0]) + "," + juce::String(f.headerNames[1]) + "\n0,x\n");
 
-                juce::StringArray cells;
-                cells.addTokens(trimmed, ",", "\"");
-
-                if (cells.size() == cColumnCount && !headerSeen)
-                {
-                    headerSeen = true; // esta es la cabecera, se deja tal cual
-                }
-                else if (cells.size() == cColumnCount && patched == 0)
-                {
-                    cells.set(cHpf, "9"); // el rango es 0..3
-                    ++patched;
-                }
-
-                broken.add(cells.joinIntoString(","));
+                expectMalformed(label, f, truncated, {});
             }
 
-            expect(headerSeen, "se copio la cabecera");
-            expectEquals(patched, 1, "se estropeo una sola fila");
+            beginTest(label + ": un valor fuera de rango tambien deja el banco en fallo");
+            {
+                expectMalformed(label, f, hpfOutOfRangeCopy(*this, c), f.headerNames[c.hpfColumn]);
+            }
 
-            const auto file = tempDir().getChildFile("Juno60_hpf_fuera.csv");
-            file.replaceWithText(broken.joinIntoString("\n"));
+            beginTest(label + ": una celda no numerica tambien deja el banco en fallo");
+            {
+                expectMalformed(label, f, hpfNotNumericCopy(*this, c), f.headerNames[c.hpfColumn]);
+            }
 
-            const auto load = loadJ60PatchRows(file);
-            expect(!load.fileMissing, "el fichero existe");
-            expect(load.rows.empty(), "no carga ninguna fila");
-            expect(load.error.contains("HPF"), "el error nombra la columna: " + load.error);
-            expect(fixtureLoadGate(load) == FixtureGate::Malformed, "y el banco falla");
-        }
+            beginTest(label + ": una etiqueta mal escrita en el CSV no carga filas");
+            {
+                expectMalformed(label, f, mislabeledCopy(*this, f), "columna 1");
+            }
 
-        beginTest("Un fixture ausente se clasifica como ausente, no como roto");
-        {
-            const auto absent = tempDir().getChildFile("Juno60_que_no_existe.csv");
-            absent.deleteFile();
+            beginTest(label + ": uno ausente se clasifica como ausente, no como roto");
+            {
+                const auto absent = tempFixtureDir(gateLeaf(f)).getChildFile("no_existe.csv");
+                absent.deleteFile();
 
-            const auto load = loadJ60PatchRows(absent, "Tests/fixtures/Juno60.csv");
-            expect(load.fileMissing, "se clasifica como ausente");
-            expect(load.rows.empty(), "no hay filas");
-            expect(!load.ok(), "no esta cargado");
-            expect(fixtureLoadGate(load) == FixtureGate::Missing,
-                   "la ausencia es la unica rama omitible");
-            expect(load.error.contains("Juno60.csv"), "el aviso nombra el fixture: " + load.error);
+                const auto load = loadPatchFixture(f, absent);
+                expect(load.rows.empty(), "no hay filas");
+                expect(load.gate == FixtureGate::Missing,
+                       "la ausencia es la unica rama omitible");
+                expect(load.error.contains(juce::File(f.path).getFileName()),
+                       "el aviso nombra el fixture: " + load.error);
+            }
 
-            // La decision de omitir la toma requireFixture: sin flag es
-            // fail-closed, con el flag el contrato se satisface y hay skip.
-            const auto failClosed = test_support::requireFixture("Tests/fixtures/__no_existe__.csv", false);
-            expect(failClosed.missing, "el fichero de la prueba no esta");
-            expect(!failClosed.skipAllowed, "sin flag no se permite omitir");
-            expect(failClosed.message.contains("fail-closed"),
-                   "y el mensaje lo explica: " + failClosed.message);
-
-            const auto relaxed = test_support::requireFixture("Tests/fixtures/__no_existe__.csv", true);
-            expect(relaxed.skipAllowed, "con el flag se permite omitir");
-            expect(relaxed.message.contains("omitido"),
-                   "y el mensaje lo dice: " + relaxed.message);
-        }
-
-        beginTest("El fixture real entra por la rama que ejecuta el banco");
-        {
-            const auto load = loadJ60PatchRows(j60PatchCsvFile(), "Tests/fixtures/Juno60.csv");
-            expect(load.ok(), "el fixture del repo carga: " + load.error);
-            expect(load.error.isEmpty(), "sin errores pendientes");
-            expect(fixtureLoadGate(load) == FixtureGate::Run, "el banco se ejecuta, no se omite");
+            beginTest(label + ": el fixture real entra por la rama que ejecuta el banco");
+            {
+                const auto load = loadPatchFixture(f);
+                expect(load.gate == FixtureGate::Run,
+                       "el banco se ejecuta, no se omite: " + load.error);
+                expect(!load.rows.empty(), "y trae filas");
+            }
         }
     }
 };
 
-static J60FixtureGateTests j60FixtureGateTestsInstance;
+static PatchFixtureGateTests patchFixtureGateTestsInstance;
