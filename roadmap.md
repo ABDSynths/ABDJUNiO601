@@ -250,21 +250,39 @@ La matriz de riesgo completa (qué le pasa al 60 y al 6 con cada corrección) es
 
 ---
 
+### 18.15 `30,A47 Funky I` — Decisión sobre la línea base de zcr (documentada, no resuelta)
+
+**Decisión:** la fila `30,A47 Funky I` del banco de línea base para cruces por cero (`zcr`)
+queda bajo un criterio de **obsoleto por cambio de referente, no regresión**.
+
+- **Motivo:** la línea base original se tomó con un DAC de 1024 pasos; el motor actual usa
+  DAC de 256 pasos. La cuantización más gruesa cambia la posición medida de los cruces por cero
+  sin que el significado del DSP haya cambiado, por lo que la diferencia no se trata como regresión
+  de audio.
+- **Valor actual (DAC 256):** `zcr 177.778`, `centroid 2873.329` (`rms 0.04243231`, `peak 0.07573362`).
+- **Referencia:** decisiones/procedencia de 18.15.4 y 18.15.5.
+- **Estado:** criterio escrito en `Tests/baseline/README.md` y en esta sección; la resolución
+  definitiva (procedencia en cada línea base y tolerancia por métrica) corresponde a 18.15.4/18.15.5.
+
+---
+
 ### 18.0 A0 — Piezas compartidas que faltaban [HECHO]
 
 - [x] **Perfil del LFO del Juno-6/60**: `ABDShared/Code/SynthCore/JunoLfoProfile.h`
   (header-only, `namespace abd::synth`, C++20 puro, sin JUCE, sin estado, RT-safe).
   Lleva los números del circuito —integrador TA75558S + Schmitt, R24 4,7K, R25 330R,
   R32 150K, VR2 50K(A), C6 0,1 µF, umbral R78/R19—, la ley del mando, el tope de delay de 2 s
-  y el enum `LfoTriggerMode { kAuto, kManual }`.
-  - **Verificado**: reproduce la tabla de 11 puntos de KR-106 con error ≤ 1,5 %
+  (elección; ver informe §12.5) y el enum `LfoTriggerMode { kAuto, kManual }`.
+  - **Verificado**: reproduce la tabla de 11 puntos de KR-106 con error ≤ 0,13 %
     (0,142 / 0,269 / 0,468 / 0,783 / 1,275 / 2,043 / 3,233 / 5,070 / 7,926 / 12,546 / 21,105 Hz).
     Compilado en Release con MSVC y ejecutado contra la tabla; clamp de entrada y monotonía
     comprobados.
-  - **Registrado en CMake, sin target propio**: va en `target_sources(ABDShared_SynthCore PUBLIC ...)`
-    como cabecera (no compila nada). El `#include` ya bastaba por `target_include_directories`; esto
-    la mete en el módulo al que pertenece y en el IDE. Lo mismo `JunoDcoLfoDepth.h`.
-  - **Sin conectar a nadie todavía**: cambio de comportamiento cero para los 7 proyectos.
+  - **Registrado en CMake, dentro de `ABDShared_SynthCore`**: va en
+    `target_sources(ABDShared_SynthCore PUBLIC ...)` como cabecera (no compila nada). El `#include`
+    ya bastaba por `target_include_directories`; `target_sources` la asocia al módulo y al IDE.
+    `PUBLIC` es deliberado: son cabeceras de API del módulo, y así también aparecen en los
+    consumidores; `PRIVATE` las dejaría solo en el target. Lo mismo `JunoDcoLfoDepth.h`.
+  - **En 18.0 quedó sin conectar** (cambio cero); la Fase C la conecta al 6/60 y deja el 106 en ROM.
 - [x] **Comprobado que el motor ya existe**: `ABDShared/Code/SynthCore/LfoAnalog.h` y
   `EnvelopeAnalog.h` cubren el motor genérico. Lo que faltaba era el banco de números del
   aparato, no el generador. No se duplica código.
@@ -295,23 +313,28 @@ Sin esto, cada fase se valida "de oído" y el sprint se convierte en una regresi
 - [x] **18.1.1** `RenderFingerprintTests` instancia `JunoEngine` y renderiza 1,5 s por escenario
   a 48 kHz/canal, nota C4, sin arp ni eco. Modelo por escenario con la numeración de
   `getValueForModel` (0=J6, 1=J60, 2=J106), así que **un solo ejecutable mide los tres**.
-- [x] **18.1.2** Cuatro escenarios: `init`, `pwm_man` (PWM 0,75 en MAN), `hpf2` (HPF pos 2),
-  `chorusI`. El `A11 Brass` del CSV queda pendiente: el test no carga presets todavía.
-- [x] **18.1.3** Métricas embebidas: RMS total y por tercios, pico en régimen, pico de arranque
-  (impulso DC), cruces por cero y centroide con 8 sondas Goertzel. Comparación con tolerancias
+- [x] **18.1.2** Cuatro escenarios al cerrar Gate 0: `init`, `pwm_man` (PWM 0,75 en MAN),
+  `hpf2` (HPF pos 2), `chorusI`. El `A11 Brass` del CSV estaba pendiente entonces: el test no
+  cargaba presets todavía; hoy lo cubre el banco de patches del 106.
+- [x] **18.1.3** Métricas embebidas: RMS total y por tercios, pico en régimen, subida relativa
+  del ataque (`impulse`, 70-80 ms sobre 10-20 ms), cruces por cero y centroide con 8 sondas
+  Goertzel. Comparación con tolerancias
   0,5 % / 1 % / 2 %, o `BASELINE,...` por stdout si no hay fichero.
 - [x] **18.1.4** Línea base congelada en `Tests/baseline/render_baseline.csv` (+ `README.md`
   con el procedimiento de regeneración).
-- **Gate 0 cerrado**: 12 filas (3 modelos × 4 escenarios) comparadas, 0 fallos, `RUN_EXIT=0`,
-  y la misma huella en dos ejecuciones consecutivas con el mismo binario.
+- **Gate 0 cerrado entonces**: 12 filas (3 modelos × 4 escenarios) comparadas, 0 fallos,
+  `RUN_EXIT=0`, y la misma huella en dos ejecuciones consecutivas con el mismo binario.
 
 **Lo que el banco ya demuestra, sin tocar código:**
 
 - **J1 confirmado numéricamente.** En el modelo 0 (Juno-6), `init` y `pwm_man` dan la huella
-  idéntica hasta el último decimal: el PWM está anulado.
-- **F7 confirmado.** `impulse = 3,99598` en las 12 filas, constante y ajena al volumen y al
-  escenario: es el impulso DC de arranque, que se suma después del volumen maestro.
-- **N2 confirmado.** El `init` del 106 y el del 60 no se parecen: `zcr` 10.764,667 contra
+  idéntica hasta el último decimal: el PWM del build estaba anulado (no el del hardware: el
+  Juno-6 sí tiene PWM y PWM MODE de tres posiciones ENV/MAN/LFO).
+- **F7 confirmado.** El arranque suma un escalón DC de ~3,996 después del volumen maestro, ajeno
+  al volumen y al escenario. Desde el 20-nov-2026 `impulse` ya no lo registra: la columna mide la
+  subida relativa del ataque y el escalón lo vigila el caso Clicks/Zipper de
+  `Juno6SensitivityTests`, que lo lee de las muestras.
+- **N2 confirmado.** El `init` del 106 y el del 60 no se parecen: `zcr` 3280,667 contra
   523,333 con la misma nota y el mismo filtro, por el pulso estrecho del mapeo de PWM.
 
 **Limitaciones, para que nadie se fíe de más:** el rig no carga el fichero de calibración, así
@@ -367,8 +390,9 @@ centroide con 8 sondas es un indicador de brillo, no un analizador de espectro.
   - `2,hpf2` da `zcr` 22.320 frente a 3.278 en `init`: mover el HPF del 106 cambia el timbre
     mucho más de lo que debería un paso de HPF. Es **F4/F5** y toca la Fase D.
   - El inversor de anchura (`effPW = 1 - currentPWM`) se aplica a los tres modelos aunque el
-    comentario diga "J106". No se cambia aquí: sin medida del comparador del 6/60, tocarlo es
-    adivinar (referencia anotada: `KR106Oscillators.h:80-108`).
+    comentario diga "J106". No se cambia aquí: el comparador del 60 ya está documentado (sierra en
+    (−), 50→95 %; informe §10.2), pero el del 6 sigue sin medida y tocarlo es adivinar
+    (referencia anotada: `KR106Oscillators.h:80-108`).
 
 ### 18.3 Fase B — PWM MODE: 3 posiciones y sin inversión (F1 + J4) · [HECHO]
 
@@ -382,14 +406,19 @@ centroide con 8 sondas es un indicador de brillo, no un analizador de espectro.
   normalizados, pero el entero solo podía valer 0 o 1, así que **ENV era inalcanzable** —también
   en el puente WASM, donde `(int)getMap` truncaba 0,5—. Ahora el rango llega a 2, el snapshot A/B
   y el puente WASM desnormalizan, y el ciclo `LFO → MAN → ENV` llega al motor.
-  - Tercer tick **ENV** bajo MAN (`index.html`), siempre visible: el interruptor tiene tres topes
-    en los cuatro builds. El JS decide por `data-param="pwmMode"`, sin clases de estilo
-    intermedias.
+  - Tercer tick **ENV** bajo MAN (`index.html`), visible en el 6 y el 60. El JS decide por
+    `data-param="pwmMode"`, sin clases de estilo intermedias.
   - Los manuales de Roland: el 60 lista «LFO / MANUAL / ENV» y el 6 «ENV/MANUAL/LFO». El 106
-    tiene **dos** posiciones (su ficha: «LFO / MANUAL»); en el plugin su ENV es un extra no
-    canónico (informe del 106, §7.2).
+    tiene **dos** posiciones (su ficha: «LFO / MANUAL»); por eso su switch oculta ENV y cicla
+    solo LFO ↔ MAN (informe del 106, §7.2).
   - Ciclo con paradas en 0 / 0,5 / 1 normalizados ("pivote a 50 %"): el pivote sube en pasos de
-    19 px dentro del mismo recorrido de 54 px, sin arte nueva.
+    19 px dentro del mismo recorrido de 54 px en el 6/60, y usa las dos paradas (38/0 px) en el
+    106, sin arte nueva.
+  - **Corregido (14-nov-2026).** El `set_params` inicial del puente WASM mandaba `pwmMode`
+    normalizado (0 / 0,5 / 1) y el motor lo truncaba a 0/1; ahora comparte la conversión a
+    0/1/2 con `setParameter`/`applyPresetParameters`, y el 106 recorta ENV a MAN antes de
+    enviarlo. El selector de modelo también usa ya los índices de `JUNO_TARGET_MODEL`
+    (0=SuperSix, 1=J106, 2=J60, 3=J6): antes J6 y SuperSix llegaban intercambiados al motor.
 - [x] **B3.** `paramSemantics = 2` al guardar y remapeo 0↔1 al restaurar, en un helper puro
   (`Source/Core/ParameterMigration.h`) con su propio test ("Juno Parameter Migration"): es un
   contrato de formato, no un detalle de implementación.
@@ -428,9 +457,11 @@ centroide con 8 sondas es un indicador de brillo, no un analizador de espectro.
   voces**. Las voces leen `lfoBuffer`, que `JunoEngine` ya calculaba y nadie usaba. Un solo LFO
   en todo el motor.
 - [x] **C5.** `lfoTrig` cambia de semántica por modelo: en el 106 es el pulsador de siempre; en
-  el 6/60 es el switch **AUTO/MAN** (`LfoTriggerMode`): en AUTO el LFO sigue libre, en MAN se
-  rearma la fase en cada tecla. El delay se rearma por tecla en ambos, que es el condensador del
-  circuito.
+  el 6/60 es el switch **AUTO/MAN** (`LfoTriggerMode`): en AUTO el LFO sigue libre, en MAN rearma
+  la fase en cada tecla. El delay se rearma por tecla en ambos, que es el condensador del circuito.
+  **[Resuelto, 16-nov-2026]** el 6/60 recibe el switch como modo sostenido y el 106 el pulsador, el
+  motor los recibe por argumentos separados y una tecla nueva rearma la fase en MAN; lo cubre
+  `LfoTriggerRetriggerTests` (detalle en `INFORME_AUDITORIA_J60_J6.md` §2.4).
 - [x] **C6.** Tests nuevos (`Juno LFO per model`): frecuencia del 6/60 medida **por avance de
   fase** (no por cruces, que daba lecturas falsas) contra el perfil en 0 / 0,25 / 0,5 / 1 y en
   los dos modelos, 8 casos, tolerancia 2 %; delay RC (los primeros 100 ms con delay 3 s son
@@ -447,8 +478,8 @@ centroide con 8 sondas es un indicador de brillo, no un analizador de espectro.
   - **No verificable con la huella**: que las seis voces compartan fase. Eso se arregla por
     construcción (ya no existe el acumulador por voz) y el test lo cubre solo de forma indirecta.
 - **Pendiente de esta fase, a propósito**: el 6/60 estrena el LFO analógico pero el `rateHz` del
-  perfil es el de KR-106 (heredado del 106); falta medir el recorrido real del mando del 60 y del
-  6 si difiere. Anotado en el perfil como FIXME.
+  perfil es la tabla medida del A54 del Juno-6 (KR-106); el 60 comparte la ley y falta medir su
+  recorrido real. Anotado en el perfil como FIXME.
 
 ### 18.5 Fase D — Profundidad LFO→DCO (F3 + N1) · [HECHO]
 
@@ -459,8 +490,9 @@ centroide con 8 sondas es un indicador de brillo, no un analizador de espectro.
 - [x] **D2.** Curva por modelo con datos, en `ABDShared/Code/SynthCore/JunoDcoLfoDepth.h`
   (shim en `Source/Synth/JunoDcoLfoDepth.h`), según el workflow de promoción:
   - **J106**: taper del pot (k = Rpot/Rshunt = 5) × **±4,0 st** de la ficha de servicio.
-  - **J6/J60**: **tabla de 11 puntos medida sobre hardware** (KR-106, `dcoLfoDepth6`), máximo
+  - **J6**: **tabla de 11 puntos medida sobre hardware** (KR-106, `dcoLfoDepth6`), máximo
     **2,526 st**, punto medio 0,405 st. No es un número inventado ni una extrapolación del 106.
+    **J60**: KR-106 le asigna la misma tabla (`dcoLfoDepth_j60` = `dcoLfoDepth6`); falta medida propia.
   `dcoLfoMaxSemitones` y `dcoLfoShuntK` siguen siendo calibración y solo afectan al 106.
 - [x] **D3.** Test nuevo (`Juno DCO LFO depth`): valores de referencia de la curva, monotonía en
   los tres modelos, y que el DCO convierte semitonos en pitch **una sola vez** (con 4 st el LFO a
@@ -478,8 +510,8 @@ centroide con 8 sondas es un indicador de brillo, no un analizador de espectro.
   - **El gate original estaba mal planteado**: decía "el vibrato baja a la mitad". Con el
     deslizador al tope no cambia (4 st antes y después, porque taper(1) = 1); lo que cambia es el
     recorrido: en el 106 al 50 % pasa de 0,44 a 0,89 st, y el 6/60 baja de 4 a 2,526 st de máximo.
-- **Pendiente**: el 6 y el 60 comparten la tabla del 6 porque el 60 usa el mismo circuito IR3109
-  (KR-106 lo da por igual); falta medida propia del 60 para confirmarlo.
+- **Pendiente**: el 6 y el 60 comparten la tabla del 6 porque KR-106 le asigna la misma
+  (`dcoLfoDepth_j60` = `dcoLfoDepth6`); falta medida propia del 60 para confirmarlo.
 
 ### 18.6 Fase E — Carga de presets (F4) · [HECHO]
 
@@ -499,10 +531,10 @@ centroide con 8 sondas es un indicador de brillo, no un analizador de espectro.
   `JunoCsvImporter` y recorre los **128** patches comprobando que `hpfFreq` y `dcoRange` vuelven
   al valor del CSV después de pasar por el mapeo. Además, casos explícitos: HPF 0/1/3, rango de
   octava 1, `tune = 0` → 0 cents (no −50) y un continuo 0..1 que debe pasar intacto.
-- [x] **E3.** No hay banco del 60/6, y el mapeo es independiente del modelo, así que el riesgo
-  real eran los presets de usuario: se guardan con la misma convención que el CSV (continuos 0..1
-  y enteros en su dominio), o sea que **antes se cargaban mal y ahora bien**. No hay nada que
-  migrar; lo que había era un fallo de lectura.
+- [x] **E3.** No hay banco de presets del 60/6 en el producto, y el mapeo es independiente del
+  modelo, así que el riesgo real eran los presets de usuario: se guardan con la misma convención
+  que el CSV (continuos 0..1 y enteros en su dominio), o sea que **antes se cargaban mal y ahora bien**.
+  No hay nada que migrar; lo que había era un fallo de lectura.
 - **Gate E**: 128 patches verificados por aserción (no a ojo), 0 fallos. Las 18 filas de la línea
   base no cambian, como corresponde: el banco mide el motor, no la carga de presets.
 
@@ -609,8 +641,9 @@ centroide con 8 sondas es un indicador de brillo, no un analizador de espectro.
 - [x] **H2.** Añadido a los dos informes un **§9 "Estado de los [A CONFIRMAR]"**: cada punto con lo
   que pasó en el sprint y su estado real. Cerrados con medida o test: N1, N2, F3, F4, F9, F10, F11,
   F13, J3. Siguen **abiertos** y sin maquillar: `kybdTracking` (~92 %), velocidad y delay del coro,
-  resolución del DAC del ADSR, `pwmMinDuty`, y en el 60/6 el ADSR y la resonancia del 60 y el
-  `vcaLevel` del 6.
+  resolución del DAC del ADSR, y en el 60/6 el ADSR y la resonancia del 60. El `vcaLevel` del 6
+  queda **decidido como extra visible** (informe del 60/6 §3); no se oculta.
+  `pwmMinDuty` ya no: es un clamp no operativo (N2 del informe del 106).
 - [x] **H3.** Revisado `ABDShared/Contracts/roland_juno106_parameter_spec.json` y **no se ha tocado**:
   declara 37 parámetros y contiene 14, y son de otro sintetizador (`osc1Waveform`, `osc2Waveform`,
   `osc1Pitch`… el 106 tiene **un** DCO). Añadir PWM y HPF a ese esquema habría consolidado un
@@ -627,7 +660,7 @@ centroide con 8 sondas es un indicador de brillo, no un analizador de espectro.
 - **`vcfEnvRange`** (N5): funciona; el ×0,5 es documental.
 - **La velocidad del coro** — *ya no*: se cerró después del sprint contra la rama activa de KR-106
   (0,514 / 0,842 / 7,85 Hz y centro 3,30 ms; §12 del informe del 60/6).
-- **`adsrDacSteps`**: 8 bits de DAC frente a 14 internos, sin medir el escalonado.
+- **`adsrDacSteps`**: ya en 256 (8 bits) por la spec del 106; siguen pendientes la captura del escalonado y decidir el `0` en 6/60.
 - **El tipo de `hpfFreq`**: prohibido por B3/F1.
 - **Nada de `ABDShared` que no sea añadir fichero nuevo** hasta que haya consumidor: el HPF, el
   arpegiador y el perfil de coro los comparten siete proyectos.
@@ -664,11 +697,12 @@ Fuera del sprint, con las referencias que llegaron después:
   contradicen entre sí (§12 del informe del 60/6).
 - **Línea base regenerada** (18 filas): el coro cambia de sonido en los tres modelos y las huellas
   viejas ya no valen. La razón queda anotada en `Tests/baseline/README.md`.
-- **`lfoDelayMax` decidido en 2,0 s** (13-nov-2026): es el tope de la ficha del 60. El 1,5 s de
-  KR-106 no tiene medida y el delay de UltraMaster depende de la frecuencia de muestreo, así que se
-  descarta. `JunoLFO` convierte con ese tope (`setDelayMax`), no con un 3,0 fijo: sin ese arreglo,
-  bajarlo a 2 habría acortado el 6/60. Sin efecto audible (la escala se cancelaba), sin re-grabar la
-  línea base. Informe §12.5.
+- **`lfoDelayMax` se mantiene global en 2,0 s** (14-nov-2026): se retiró del triple y queda un único
+  registro. Es el recorrido de conversión que `JunoEngine` pasa a `JunoLFO::setDelayMax`, no la ley
+  del 6/60: esa ley RC vive en `JunoLfoProfile`. El 2,0 es una elección documentada, no un dato: los
+  manuales de Roland discrepan (usuario del 60 0–2 s, servicio del 60 0–1,5 s, servicio del 6
+  0–2,5 s). Sin una medición propia no se crea un reparto por modelo. Sin efecto audible, sin
+  re-grabar la línea base. Informe §12.5.
 - **Sigue sin tocar `kybdTracking`** → necesita medida.
 
 ### 18.13 Fuentes externas evaluadas
@@ -686,13 +720,513 @@ Fuera del sprint, con las referencias que llegaron después:
   Informe §13. No resuelve ningún [A CONFIRMAR]. **Descartado como motor A/B** (informe §13.4): una
   diferencia solo diría que no coincidimos con un modelo de 2000, su licencia no permite distribuirlo
   y es una app GTK-1 con salida OSS, sin destino offline.
+- **El binario original `juno6.patches` no entra como fixture.** No se copia a `Tests/fixtures/`
+  ni se distribuye. El Gate 0 usa el fixture sintético propio `Tests/fixtures/Juno6.csv`
+  (14 patches; ver `Tests/baseline/README.md`), que no deriva de él y no se distribuye; desde el
+  15-nov-2026 se añaden los 56 patches reales del 60 como corpus de panel para el modelo 6 (ver el
+  bullet siguiente). Las tres razones, con la fuente externa en
+  `_RESOURCES/juno/juno 6/juno6-master/juno6-master/`:
+  - **Aviso de no redistribución:** `juno6/juno_chorus.h:7-12` limita el uso a personal, prohíbe
+    redistribuir «in any form» y vender. El binario queda fuera; el CSV no deriva de él ni hereda
+    esa licencia.
+  - **HPF de cuatro pasos:** `juno6/juno_patch.h:49` declara `hpf_frq`; `juno6.patches` solo
+    contiene 0 / 0,125 / 0,25 / 0,375. Esos cuatro valores **no cubren** el HPF continuo del
+    Juno-6 (J3, `INFORME_AUDITORIA_J60_J6.md` §4): el motor lo reparte en `hpfFreq` +
+    `hpfFreqFine` (`Source/Core/Tests/RenderFingerprintTests.cpp:920-922`). Las posiciones
+    intermedias las cubren los diez HPF del banco.
+  - **Falta de nombres:** `juno6/juno_patch.h:25-63` no tiene campo `name`; `:65` fija 100 patches
+    y `juno6/juno_patch.c:68`/`:99` los escriben y leen completos. El fixture actual usa `J6P ...`.
+  El banco sintético actual es un conjunto curado de 14 patches: diez filas con HPF continuo, sub
+  on/off y chorus off/I/II con sierra fija, y cuatro filas que ejercen PWM (LFO/MAN/ENV) y la onda
+  de pulso. El mapeo completo y la decisión de render están en
+  `Tests/baseline/README.md`. Para pruebas locales existe además `Juno6LocalPatchBenchTests`:
+  solo lee el binario si `JUNO6_PATCHES_PATH` apunta a él, y deja el fichero y su baseline fuera del
+  repo (`JUNO6_PATCHES_BASELINE` opcional); si la ruta falta, el test se omite. Arnés de las puertas
+  de entorno (sin fichero, tamaño incorrecto, banco válido y volcado falso): `scripts/test_local_bank.py` (16-nov-2026);
+  en CTest es `Juno6LocalBank`, que sin `JUNO6_PATCHES_PATH` sale `SKIP` + 0 y con volcado `ALL PASS`
+  de sus tres escenarios (20-nov-2026).
+  > **Nota (16-nov-2026):** el banco nació con «sierra fija y sin PWM» y hoy incluye cuatro filas
+  > que ejercen PWM (LFO/MAN/ENV) y la onda de pulso; las diez filas de HPF/sub/chorus mantienen
+  > esos ejes apagados por decisión de medida (`Tests/baseline/README.md`). El panel del Juno-6 sí
+  > tiene Sub Oscillator Level y PWM de tres posiciones (ENV/MANUAL/LFO).
+
 - **Tasas del coro II / I+II**: junox y FM-106 dan 0,863 / 9,75; KR-106 mide 0,842 / 7,85 en un J6.
-  **No se cambian** (informe §12.4): la terna actual ya mezcla un 106 (I) con un J6 (II, I+II), ningún
-  escenario cubre II ni I+II, y el cambio movería 6 patches sin que las 18 filas se enteren. Para
-  revisarlo hacen falta tasas por modelo (el mecanismo ya existe) y escenarios `chorusII`/`chorusBoth`.
+  **No se cambian** (informe §12.4): la terna actual ya mezcla un 106 (I) con un J6 (II, I+II). El
+  Gate 0 ya cubre II e I+II desde el 14-nov-2026 (24 filas, 21 comparaciones). Las tres tasas ya
+  tienen entradas `_J6`/`_J60`/`_J106` y `ProcessorState` usa `getValueForModel`; el contrato está
+  cubierto por la prueba `Juno chorus calibration`, con los defaults actuales intactos. Falta medir
+  II e I+II en 106 y 60/6 reales y decidir si el 106 usa 0,863 / 9,75 desde sus entradas `_J106`.
 - **Banco de fábrica del 60 (56 patches)**: montado como fixture de render (`Tests/fixtures/Juno60.csv`,
   GPL-3 de junox-master) y añadido al Gate 0 con línea base propia (`Tests/baseline/j60_patches_baseline.csv`).
-  El mapeo de los 27 campos está decidido campo a campo en `Tests/baseline/README.md`; no se importa en el
-  producto. Sólo modelo 60: los patches son suyos. **Decisión cerrada** (informe §11.4): fixture de render
-  y no banco de presets, porque el CSV cubre 26 de los 84 parámetros del layout. La guarda es doble: cada patch contra su huella y que
-  los 56 suenen distintos (hoy 56/56 por `zcr` y centroide).
+  El mapeo de los 27 campos está decidido campo a campo en `INFORME_AUDITORIA_J60_J6.md` §11.4; no se
+  importa en el producto. El banco principal se renderiza sólo en el modelo 60; el modelo 6 lo
+  reutiliza como material real cross-model, no como un banco de fábrica del 6 (ver el bullet siguiente).
+  **Decisión cerrada** (informe §11.4): fixture de render y no banco de presets, porque el CSV cubre
+  26 de los 84 parámetros del layout. La guarda es doble: cada patch contra su huella y que los 56
+  suenen distintos (hoy 56/56 por `zcr` y centroide).
+- **Material real del 60 para el 6 (15-nov-2026)**: el Juno-6 no tiene memoria de patches, así que
+  no existe un banco de fábrica nativo; el volcado `juno6.patches` sigue fuera por licencia. El
+  corpus real del 60 se renderiza en el modelo 6 como valores de panel compartidos, no como patches
+  del 6. El HPF del 60 (cuatro pasos) se adapta a la posición del mando continuo del 6
+  (`hpfFreq = 0..3`, `hpfFreqFine = 0`); el banco sintético (14 patches, diez con HPF propio) conserva la
+  cobertura del HPF continuo. Test `Juno6FromJ60PatchBenchTests`; baseline independiente
+  `Tests/baseline/j6_from_j60_patches_baseline.csv`, 56 filas, tolerancias de los demás bancos.
+
+### 18.14 Contrato de layout, banco local y guardas del banco (16-nov-2026) [HECHO]
+
+- [x] **Contrato de 84 IDs cerrado**: `createLayout()` se extrajo de `PluginProcessor.cpp` a
+  `Source/Core/ParameterLayout.h` (`JunoParameters::createLayout()`), y el plugin sigue
+  construyendo su APVTS con esa misma función (`PluginProcessor.cpp:38,577-579`), así que no hay
+  copia que pueda desviarse. `ParameterLayoutTests` fija los **84 IDs en orden**, contrasta los **27
+  de patch** del 60 contra una lista literal que copia §11.4 (los 26 de la tabla más `hpfFreqFine`,
+  sin parser de Markdown ni expansión por el orden esperado) y comprueba el cableado sobre la fuente
+  de `PluginProcessor.cpp` **sin
+  comentarios**: `createParameterLayout()` tiene que devolver `JunoParameters::createLayout()`,
+  usarse de verdad y no puede haber ningún `addParameter(` fuera del layout.
+- [x] **Guardas del banco de escenarios**: cada escenario se renderiza **dos veces** y las dos huellas
+  tienen que coincidir bit a bit (determinismo ejecutado), y cada fila de escenario guarda en la
+  línea base su banda de deriva (`drift_min`/`drift_max`, ±10 % sobre la deriva medida al
+  generarla): 21 pares con banda y el más justo a 0,45 % de su borde. Un umbral global solo cazaba
+  el escenario muerto; la banda caza la regresión parcial, que deja el escenario vivo pero movido.
+  Las tolerancias de comparación quedan en un solo sitio (`kHalfPercentTolerance` /
+  `kOnePercentTolerance` / `kTwoPercentTolerance`, suelos 0,001 y 1,0, techo de pico 1,2) y las usan
+  por igual el banco de escenarios y los de patches. Los tres invariantes de huella
+  (RMS audible, pico bajo el techo y centroide válido) viven en
+  `expectSaneFingerprint`, compartido por ambos: solo el texto del pico
+  cambia entre baterías. La comparación contra la línea base está en
+  `expectFingerprintMatches` (misma escalera y mismos mensajes; solo los escenarios
+  miden el impulso).
+- [x] **Banco local del 6 con arnés**: `scripts/test_local_bank.py` recorre las puertas de entorno del
+  banco opcional (`JUNO6_PATCHES_PATH`, 100 registros de 280 bytes) sin volcado real: sin fichero,
+  tamaño incorrecto, banco válido con 100 huellas distintas y volcado de ceros. La forma rota está
+  cubierta por `J6LocalDumpShapeTests`. Hoy la suite
+  compara **406 filas** contra las seis líneas base.
+
+### 18.15 Pendientes de la revisión del 16-nov-2026 [PENDIENTE]
+
+Recogidos para que no se pierdan. Ordenados por valor. Estado de cada casilla: `[x]` hecho en el
+árbol de trabajo; salvo que se diga lo contrario, «hecho» significa **en el índice** (`git
+ls-files`), no en `HEAD`. Hoy eso separa dos cosas: 18.15.1 está en `HEAD` desde `d8564a1`
+(17-nov), mientras que la fila 30 de A47 (18.15.3) y el `buildVersion "9"` del manifiesto siguen
+staged, así que un clon limpio todavía no los ve. El resto de pendientes son mejoras con su motivo
+al lado.
+
+- [x] **18.15.1 Trackear las cinco piezas de línea base**: `j106_patches_baseline.csv`,
+  `j106_kr_patches_baseline.csv`, `j6_patches_baseline.csv`, `j6_from_j60_patches_baseline.csv` y
+  `baseline_manifest.json` están versionadas en el índice del repo (`git ls-files --error-unmatch`)
+  y también en `HEAD` desde `d8564a1`: un clon limpio las tiene. La distinción importa porque
+  `HEAD` las guarda con el contenido anterior (manifiesto sin `buildVersion`, fila 30 en
+  `zcr 182.222`); las versiones actuales de las cinco solo están staged. **HECHO 18-nov-2026.**
+- [ ] **18.15.2 Compilar y versionar la migración v4 de calibración**: `CalibrationMigration.h` y
+  `CalibrationMigrationTests.cpp` están en el índice como material aún no versionado: `git
+  ls-files --error-unmatch` los ve y `git status` los marca `A`, pero no existen en `HEAD`, así que
+  un clon limpio todavía no los tiene. Es código que corre al arrancar con datos del usuario: un
+  fallo ahí pierde calibración en silencio.
+- [x] **18.15.3 Resolver `30,A47 Funky I`**: los dos fallos de audio (`j106` y `j106_kr`) medían
+  `zcr` 177,778 contra 182,222 con RMS, pico y centroide al 0,05 %. La fila era obsoleta: la línea
+  base conservaba la foto anterior al cambio de DAC 1024→256. Se actualizó en ambas líneas base
+  con la medición determinista actual (`0.04243231, 0.07573362, 177.778, 2873.329`); el DSP no se
+  tocó y la tolerancia general sigue en 2 %. Las dos filas están en el índice; falta el commit, así
+  que `HEAD` sigue midiendo `182.222`. **HECHO 18-nov-2026.**
+- [ ] **18.15.4 Procedencia en cada línea base**: anotar en el CSV o el manifiesto el build del motor
+  y la fecha que registraron cada número. A47 se clasificó como fila obsoleta por el cambio de DAC,
+  pero hoy solo hay `buildVersion` por línea base (el `"9"` que las seis entradas declaran y que
+  `Tests/baseline/README.md` da por bueno): ninguna de las 406 filas dice de qué binario salió, ni
+  con qué referente (DAC de 256 pasos) se midió. Sigue siendo la forma más barata de que el próximo
+  rojo sea diagnosticable.
+- [ ] **18.15.5 Tolerancia por métrica y `zcr` en cruces**: un 2 % relativo igual para RMS, pico,
+  cruces y centroide mezcla métricas continuas con un recuento discreto y sensible a la fase. `zcr`
+  en cuentas (±N cruces) y el resto por porcentaje quita la clase de falso positivo de A47 sin
+  aflojar nivel ni espectro.
+- [ ] **18.15.6 Guardado atómico y agrupado de `calibration.json`**: `setValue(notify=true)` guarda
+  en cada cambio (`CalibrationSettings.cpp:339`) y `save()` escribe con `replaceWithText`
+  (`:554`), que trunca en el sitio; un cierre a mitad deja el fichero corrupto y con él toda la
+  calibración, que no se puede reconstruir. Temporal + rename y agrupar escrituras.
+- [ ] **18.15.7 Contrato de rangos y defaults de los 84 IDs**: `ParameterLayoutTests` fija IDs y
+  orden, pero no los rangos ni los defaults; un preset guarda valores y un cambio de rango los
+  recorta en silencio. Fijarlos convierte «no tocar el layout» en «no romper presets».
+- [ ] **18.15.8 Cobertura del banco sobre los 84 parámetros**: ninguna guarda dice qué parámetros no
+  toca ninguna de las 406 filas; los que nunca salen del default son puntos ciegos donde una
+  regresión no la ve nadie. Informe por ID y filas nuevas para los huecos.
+- [ ] **18.15.9 Cableado del layout comprobado por el compilador**: los ~90 líneas de escáner de
+  fuente existen solo porque `PluginProcessor.cpp` no enlaza en `JunoUnitTests` (arrastra UI);
+  extraer la construcción del APVTS a una cabecera compartida elimina el escáner y el falso
+  positivo de un literal que mencione `createParameterLayout()`.
+- [ ] **18.15.10 Round-trip e independencia de todos los triples de calibración**: añadir un
+  parámetro al registro no tiene test que demuestre que sus tres copias se guardan, se cargan y no
+  se pisan. Añadir además informe de claves desconocidas y mapa de renombres para ids retirados.
+- [ ] **18.15.11 `_modified`: separar fábrica de usuario en `calibration.json`**: sin esa lista, la
+  herencia v4 ancla un valor de fábrica antiguo (p. ej. `sawMixAmp` 0,50 del J106) e impide que
+  llegue el default nuevo; con ella las migraciones solo protegen ediciones reales.
+- [ ] **18.15.12 No perder datos del usuario en calibración**: las tablas DAC/VCA/LFO importadas no
+  se guardan (solo floats y `libraryPath`) y cambiar de perfil hace reset duro. Persistir tablas y
+  guardar una foto por perfil (o confirmar el reset) protege trabajo que cuesta horas.
+- [ ] **18.15.13 Bancos en procesos separados en CI**: los seis combos corren 406 filas con doble
+  render en un solo proceso; separar cada banco permite paralelizar dentro del job y aísla un crash
+  del resto del informe.
+- [ ] **18.15.14 Fallo con desglose por tercios**: el motor ya calcula los tercios; imprimirlos en
+  el mensaje de fallo dice si el desvío es global o de cola (release, coro) y reduce el triaje.
+- [ ] **18.15.15 Contrato de parámetros generado desde el header**: las listas de 84 y 27 son copias
+  a mano del header y de §11.4; un `scripts/param_contract.py --check` evita la desincronización, y
+  una guarda de que ningún id del layout termina en `_J6`/`_J60`/`_J106` cierra la colisión con las
+  copias de calibración.
+- [ ] **18.15.16 Manifiesto de líneas base generable y verificable**: hoy se mantiene a mano; un
+  `scripts/baseline_manifest.py --write/--check` (SHAs, filas y orden) impide que añadir una fila
+  deje el manifiesto desincronizado hasta que reviente un banco.
+- [ ] **18.15.17 Gate de CI contra bancos omitidos y deriva entre compiladores**: exigir los seis
+  bancos con filas y `No reproducible ... ninguno` (un banco omitido aún podría pasar si los demás
+  cuadran) y medir una pasada real en Linux: las tolerancias se calibraron con MSVC y si `zcr` o
+  `centroid` difieren por compilador, el job Linux será inestable por diseño.
+- [ ] **18.15.18 Comparar huellas nativo vs WASM (exploración)**: si el backend WASM compila el
+  mismo motor, una fila dorada por modelo detectaría divergencias entre las dos rutas de audio;
+  antes hay que confirmar qué comparten y con qué tolerancia.
+
+### 18.16 Propuestas de la revisión del 17-nov-2026 [PENDIENTE]
+
+Ordenadas por valor. Lo que ya está en §18.15 o en `brainstorm.md` se cita, no se repite: los
+puntos del banco del 6 siguen en `brainstorm.md` (8, 10, 11, 12, 13); los puntos 2, 7 y 9 ya están
+cerrados y no se duplican aquí.
+
+- [ ] **18.16.1 Ficheros de test que faltan en HEAD**: `RenderFingerprintTests.cpp:17` incluye
+  `BaselineCoverage.h`, que ya está en `HEAD`; en cambio `BaselineManifest.h` y los `.cpp` de
+  `BaselineManifestTests`, `CalibrationMigrationTests`, `FactoryPresetIntegrityTests`,
+  `ParameterLayoutTests`, `ParameterEffectTests` y `WebUiResourceTests` están en el índice pero
+  todavía no en `HEAD`, y `Juno6SensitivityTests.cpp`/`RenderRig.h` siguen sin trackear. Un clon
+  limpio del commit publicado aún no compila ni mide; falta commitear el bloque de tests. *Por qué
+  primero:* todo lo demás (CI, gate, A47) mide sobre un árbol que HEAD no reproduce.
+- [x] **18.16.2a Modo estricto de fixtures**: `JUNO_REQUIRE_FIXTURES=1` convierte cualquier skip
+  en fallo, incluso con `JUNO_ALLOW_MISSING_FIXTURES=1`; lo cubren `FixturePolicyTests`,
+  `scripts/check_strict_fixtures.py`, `verify_all_models.bat` y el workflow de CI. **HECHO
+  18-nov-2026.**
+- [ ] **18.16.2b Gate de clon limpio en CI**: un job que clone el propio commit en un directorio
+  temporal, configure, compile y corra la suite con `JUNO_REQUIRE_FIXTURES=1`, exigiendo
+  `No reproducible ... ninguno` y filas comparadas > 0. *Por qué:* es la única forma de que el fallo
+  de 18.16.1 no vuelva; el job actual compila el árbol de trabajo, así que no distingue «trackeado»
+  de «está en mi disco». Complementa 18.15.17, no lo sustituye.
+- [ ] **18.16.3 Guardas de producto VST3**: (a) parsear cada `moduleinfo.json` con un parser
+  estricto, (b) exigir CIDs distintos entre los cuatro productos, (c) rellenar los metadatos del
+  bundle: hoy dice `"Vendor": "yourcompany"` con URL y E-Mail vacíos porque `juce_add_plugin` no
+  recibe `COMPANY_NAME`/`COMPANY_EMAIL`/`COMPANY_WEBSITE`, y (d) opcional, pasar el `validator`
+  oficial de Steinberg. *Por qué:* esta semana se arreglaron a mano dos bugs de esta familia (CID
+  repetido `Abda`+`J106` y comas finales que ningún parser acepta) y ninguna guarda los habría
+  cazado; es además lo primero que ve un usuario en su host.
+- [ ] **18.16.4 Una sola versión**: `Source/Core/BuildVersion.h` dice `"9"`, `project(... VERSION
+  0.0.1)` dice otra cosa y el `Version` del bundle sale de la segunda. *Por qué:* host, bundle y
+  reportes dicen números distintos; derivar la versión de CMake desde ese header (o generarlo) y
+  afirmarlo en un test lo cierra en una línea.
+- [ ] **18.16.5 Higiene que rompe herramientas**: `Source/UI/WebUI/NUL` (0 bytes, de un `> nul` de
+  cmd) hace fallar `rg` en cualquier búsqueda del árbol (`os error 1`); `b.log`, `s.log` y
+  `Tests/capture/` no están ignorados. *Por qué:* cuesta minutos cada vez y rompe scripts de
+  búsqueda y análisis.
+- [ ] **18.16.6 El hook de formato nunca corre**: `.githooks/pre-commit` exige clang-format ≥18, no
+  está instalado en la máquina, así que se commitea con `--no-verify`; y el comentario de
+  `.github/workflows/ci.yml` («este repo no tiene .clang-format ni hooks de formato») es falso desde
+  que ambos existen. *Por qué:* o se aplica el formato o se quita el gate; hoy es una regla que
+  nadie cumple y un comentario que miente.
+- [ ] **18.16.7 Tabla de artefactos en los dos sentidos**: pasar a `repo` los seis CSV ya
+  versionados y añadir la comprobación inversa (todo fichero de `Tests/` trackeado está declarado).
+  *Por qué:* la tabla es la «única fuente de verdad» (18.15.1 ya trackeó las líneas base) y hoy
+  declara `local` material que viaja en el repo.
+- [ ] **18.16.8 Presupuesto de CPU**: un banco con un patch por modelo a 1/4/6 voces que registre
+  el factor de tiempo real y falle sólo con un margen amplio (o informe sin fallar). *Por qué:*
+  ninguna guarda mide coste; una regresión de rendimiento no la ve nadie hasta que cruje en un
+  host, y el proyecto presume de fidelidad en tiempo real.
+- [ ] **18.16.9 `.gitattributes` para los CSV del gate**: `Tests/fixtures/*.csv` y
+  `Tests/baseline/*.csv` en LF. Hoy el 106 va en CRLF y el 6 en LF, y cada `git add` de CSV avisa de
+  la conversión. El `.gitattributes` actual documenta a propósito que se dejó mínimo: esto lo
+  cambiaría, así que la normalización iría en un commit aislado por el ruido de EOL.
+- [ ] **18.16.10 Documento único de productos**: nombre, `PLUGIN_CODE`, CIDs esperados, formatos y
+  versión por producto en un solo sitio. *Por qué:* hoy está repartido entre `CMakeLists.txt`, los
+  bundles y el historial, y es la referencia con la que se revisaría 18.16.3.
+
+**Orden recomendado**: 18.16.1 → 18.16.2b → 18.15.4/5 (procedencia y tolerancia por
+métrica) → 18.15.6 y 18.15.12 (no perder calibración del usuario) → 18.15.2 (migración v4
+compilada) → 18.16.3 → 18.15.7/8 (rangos y cobertura de los 84 IDs) → 18.16.8/9/10.
+
+### 18.17 Propuestas de verificación y CI del 17-nov-2026 (segunda pasada) [PENDIENTE]
+
+Lo que ya está en §18.15, §18.16 o en `brainstorm.md` se cita, no se repite. Aquí entra solo lo
+que no estaba en ninguno de los dos: gates que no miden valores (memoria, tiempo, entorno,
+cobertura de la propia suite) y operativa de CI (qué se ve cuando algo falla).
+
+**Ya cerrado desde que se escribieron esas listas** (no reabrir): `ctest` con las dos suites (T1),
+filtro `--only=` en ambas (T3), test «el parámetro hace algo» (T7) y las cinco piezas de línea base
+trackeadas (18.15.1). La migración v4 **compila** (`CalibrationMigrationTests.obj` en el build) y su
+test **corre** («Calibration profile migration», `CMakeLists.txt:435`), pero **18.15.2 no está
+cerrada**: el `.h` y su test siguen solo en el índice, sin commitear, y un clon de `HEAD` no los
+tiene. Ese `git add` es el mismo que mantiene vivo 18.16.1 (`BaselineManifest.h`,
+`ParameterLayoutTests.cpp`, `CalibrationMigrationTests.cpp`, `ParameterEffectTests.cpp`).
+
+| # | Propuesta | Por qué merece la pena | Valor | Coste |
+|---|---|---|---|---|
+| 18.17.1 | Sanitizers en CI: ASan+UBSan en Linux sobre `JunoUnitTests` y `ABDShared_SynthCore_Tests`; TSan aparte para la frontera audio/mensajes | Hoy la CI solo compara números: un buffer fuera de rango, un `memcpy` con tamaño calculado o una carrera entre `prepareToPlay` y `setCalibrationSettings` sale verde hasta que crashea en un host. Es la única puerta que mide memoria y no valores | alto | medio |
+| 18.17.2 | Fuzzing de los importadores (CSV, TAL, SysEx, `.pjunoxl`, estado del plugin) con corpus de los fixtures del repo | Son la superficie que toca datos de usuario y ya se endurecieron a mano (`StrictCsv`, `PresetValueMapping`); el fuzz encuentra los casos que nadie cura y convierte «peta al importar» en un bug de diez líneas | alto | medio |
+| 18.17.3 | Gate «la suite registrada es la que corrió»: manifiesto de `UnitTest` esperados y mínimo de checks por test | Con `--only`, con `#if JUNO_TARGET_MODEL` y con tests que se omiten sin fixtures, un test puede desaparecer sin que el verde lo note. Protege todo lo demás y cuesta un fichero | alto | bajo |
+| 18.17.4 | Entorno de test hermético: `HOME`/`APPDATA`/`TEMP` a un directorio propio, y fallo si algo se lee o escribe fuera | `CalibrationSettings.cpp:426` escribe en el perfil del usuario: un test que dependa de eso mide la máquina, no el código, y en CI puede pasar por casualidad del runner | alto | bajo |
+| 18.17.5 | Resumen del run en `$GITHUB_STEP_SUMMARY`: cobertura, filas comparadas, fallos y tiempos | La suite deja miles de líneas por modelo y hoy cada rojo se triaga bajando un log; el bloque de cobertura ya se imprime, solo hay que copiarlo al summary | medio-alto | mínimo |
+| 18.17.6 | Toolchain registrado y pin de imágenes; línea base atada a compilador e imagen | `windows-latest` cambia de MSVC sin avisar y `zcr`/`centroid` derivan; sin registrar compilador e imagen, un rojo de <1 % es indistinguible de una regresión. Complemento de 18.15.4 y 18.15.17 | medio-alto | bajo |
+| 18.17.7 | Presupuesto de tiempo por test y por suite, publicado y con umbral amplio | La suite completa son 167 s en un modelo y crece; un banco que se vuelve O(n²) o un render largo añadido sin querer solo se nota cuando el job toca el timeout de 60 min | medio | bajo |
+| 18.17.8 | Validación de esquema de fixtures, líneas base y manifiesto *antes* de correr la suite | Un CSV con una columna desordenada produce hoy cientos de checks rojos; un validador (`StrictCsv` + JSON Schema del manifiesto) da un error único y señalable sin gastar la suite | medio | medio |
+| 18.17.9 | Paridad Linux↔Windows como informe de deltas por fila, no como gate | Ya se compila en los dos y nunca se comparan las huellas: un CSV de deltas dice si las tolerancias son portables antes de que el job Linux se vuelva inestable por diseño (18.15.17) | medio | medio |
+| 18.17.10 | Artefacto de audio del caso que falla: 1,5 s de WAV más los parámetros de la fila | Un fallo de huella sin poder oírlo cuesta horas; el rig ya renderiza, solo falta escribir el WAV cuando la fila no cuadra | medio | bajo |
+| 18.17.11 | Crash dumps en Windows (WER local dumps más upload) | Un crash hoy es «exit 1» sin pila; T16 cubre el log mudo de `CL.exe`, no el crash del proceso de test | medio | bajo |
+| 18.17.12 | Sharding de la suite con el filtro ya existente (`--only`/`--shard`) en el matrix | 167 s × 6 combinaciones: partir por familia paraleliza sin tocar el código de los tests, y el filtro está desde el 17-nov | medio-bajo | bajo |
+
+**Menores, si se toca esa zona**: imprimir `BUILD_MODEL=` al arrancar y exigirlo en cada leg del
+matrix (una línea que demuestra que esa fila compiló su `JUNO_TARGET_MODEL` y no la vecina), y un
+script corto que fije el contrato del runner (0/1/2, `--only` con y sin valor, y que `ctest` sin
+argumentos siga corriendo todo).
+
+**Orden recomendado**: 18.17.3 y 18.17.4 primero (baratos y hacen creíble todo lo demás) →
+18.17.5/18.17.6 (triaje) → 18.17.1 y 18.17.2 (los que encuentran defectos nuevos) → 18.17.7 a
+18.17.12.
+
+### 18.18 Propuestas de verificación y CI del 17-nov-2026 (tercera pasada) [PENDIENTE]
+
+Solo entra lo que no está en §18.15, §18.16, §18.17 ni en `brainstorm.md`. Cada punto lleva la
+medida que lo motiva, hecha hoy sobre el árbol.
+
+| # | Propuesta | Por qué merece la pena | Valor | Coste |
+|---|---|---|---|---|
+| 18.18.1 | **CI compila un SynthCore que el proyecto no enlaza**: clonar también el canónico `ajabadia/ABDShared` a `ABDShared/`, con pin propio, y fallar si el configure imprime «`ABDShared: Using legacy sibling`» | `ci.yml` solo clona `ABDSharedCode` al SHA `e6d8be8`, y `CMakeLists.txt:62` prefiere `../ABDShared/Code` (hoy `ajabadia/ABDShared` en `eea8b2d`). Los dos árboles no son el mismo motor: difieren `EnvelopeAnalog.cpp`, `ADSREnvelope`, `LFO` y `ArpeggiatorJuno`, y el canónico trae tests que la CI nunca ejecuta (`GrooveArpeggiatorTests.inc` y el `EnvelopeAnalogTests.inc` con los checks de sustain). Todo verde de `shared-tests` mide otro SynthCore. Extiende T15, que solo hacía eco de la resolución en local | alto | medio |
+| 18.18.2 | **`JUNO_TARGET_MODEL=0` (Super Six) en el matrix de `unit-tests`** | El default de `CMakeLists.txt:16` es 0, y la matriz solo cubre 1/2/3: el build que sale de un `cmake -S . -B build` sin flags no se compila ni se prueba nunca en CI. Además es el único donde el modelo cambia en caliente (G2), así que hoy no hay ninguna puerta sobre esa ruta | alto | mínimo |
+| 18.18.3 | **Invariancia por tamaño de bloque y equivalencia de las dos rutas de audio**: el mismo escenario a 32/64/512/2048 samples por bloque, y el mismo patch por `AudioProcessor::processBlock` contra el rig offline | El rig está clavado en `kBlock = 512` (`RenderFingerprintTests.cpp:95,108,157-164`) y ningún test toca `processBlock` (solo el doble de `MidiLearnTests`). La Fase D (18.5) fue exactamente eso: el rig llamaba a `JunoEngine` sin pasar por `ProcessorState` y el vibrato salió mal en 18 filas. Caza LFO/smoothing escalados por bloque y código que vive en una sola de las dos rutas | alto | bajo-medio |
+| 18.18.4 | **Un job `Debug`** (Linux, un modelo; MSVC `_ITERATOR_DEBUG_LEVEL=2` si se añade Windows) y, con él, **presupuesto de `jassert`** en las fronteras | Las tres líneas de configure son `Release`: los asserts de JUCE, los chequeos de iteradores y las rutas `JUCE_DEBUG` no se ejecutan nunca. Complemento imprescindible: hoy `Source/` tiene **4** `jassert`, así que el job solo tiene dientes si antes se ponen asserts donde están los invariantes (frontera RT, layout de 84 IDs, tamaños de bloque). No sustituye a los sanitizers (18.17.1): mide precondiciones, no memoria | alto | bajo |
+| 18.18.5 | **Idempotencia de las migraciones y estados históricos como fixture**: aplicar la migración dos veces da lo mismo que una, y cargar un estado real de v1/v2/v3 commiteado debe renderizar igual que el mismo patch cargado a mano | El preámbulo del Sprint 18 ya avisa: `setStateInformation` restaura sin mirar `Session.version`. B3 invirtió un enum y E1 arregló una carga silenciosa; una migración que se aplica dos veces (el remapeo 0↔1 se deshace) es el fallo clásico y hoy solo se prueba con datos sintéticos, no con un proyecto guardado de verdad. 18.15.2 es «que compile», esto es «que sea correcta» | alto | bajo-medio |
+| 18.18.6 | **Suite en orden aleatorio y repetida**: `--shuffle=<semilla>` en las dos suites y `ctest --repeat until-fail:2` | Hay estado global de verdad (singleton de `CalibrationSettings`, modelo compilado, la clase de acumulador estático que C4 quitó del LFO). Un test que solo pasa en el orden de registro es un verde falso, y el sharding de 18.17.12 lo va a partir en trozos arbitrarios. Barato y previo a paralelizar | medio-alto | bajo |
+| 18.18.7 | **Un runner local que replique el gate de CI, greps incluidos**: un `scripts/verify_local.py` (un modelo por defecto, `--all`) que haga configure+build+suite y aplique los mismos contratos de log que el job (`DRIFT,`, `DRIFT_BAND,`, filas comparadas, ausencia de `Linea base ausente`, `JUNO_REQUIRE_FIXTURES=1`), y que falle si `git status --porcelain` cambia durante la pasada | La verificación local de estos días fue build + ejecutar + leer códigos de salida: el CI exige además esas líneas, y un test que escriba en el repo (la familia de `b.log`/`NUL`) no lo nota nadie. T14 centraliza el configure en los `.bat`; esto replica las *aserciones*, que es lo que hace que «verde en mi máquina» signifique lo mismo | medio-alto | bajo |
+| 18.18.8 | **Cabeceras autocontenidas**: un target que compile una TU por cabecera pública de `Source/Core` y `Source/Synth` (`#include` y nada más) | La higiene de includes del Sprint 8 se hizo a mano y no tiene guarda; una cabecera que solo compila por una inclusión transitiva se rompe en el consumidor, no aquí. Coste casi cero y falla en segundos | medio | bajo |
+| 18.18.9 | **Soak de estado y memoria**: 20–30 min sintéticos con notas, cambios de preset y de modelo; RSS estable (±X %) y, al final, la huella del patch inicial idéntica a la del principio | La guarda de determinismo (18.14) renderiza dos veces seguidas: no ve una fuga lenta, ni la acumulación de denormales, ni un estático que crece. T9 mide alojamientos y T10 extremos puntuales; ninguno mide deriva en el tiempo | medio | medio |
+| 18.18.10 | **Cambio de modelo en caliente en el Super Six**: cambiar `modelX` a mitad de nota y exigir sin NaN/Inf, pico acotado y que los 1,5 s siguientes coincidan con el render limpio del modelo nuevo | G2 se ejercita solo en builds fijos; el híbrido es el único sitio donde el modelo cambia en caliente y ahí `getValueForModel` decide calibración por bloque. Es la ruta con más estado compartido y hoy no tiene ninguna puerta | medio | bajo |
+| 18.18.11 | **Determinismo frente al entorno**: un test que formatee y vuelva a parsear una huella bajo `LC_NUMERIC` de coma decimal, y una pata de CI con espacios y `ñ` en la ruta del workspace | Hoy no hay `setlocale` en el árbol, así que el riesgo es latente, no vivo: por eso va el último. Pero las líneas base son texto y la suite parsea texto, y este fallo aparece en la máquina de otro, no aquí | medio-bajo | bajo |
+
+**Menores, si se toca esa zona**: subir el CSV de huellas *observadas* de cada run como artefacto
+(el rojo se diagnostica diffando contra el de `main`, sin regenerar nada) e imprimir el tamaño de
+bloque y el árbol compartido resuelto al arrancar la suite, para que el log diga qué se midió.
+
+**Orden recomendado**: 18.18.2 (una fila de matrix) → 18.18.1 (decide qué mide todo lo demás) →
+18.18.3 y 18.18.7 (baratos, y convierten el verde local en el verde de CI) → 18.18.4 y 18.18.6
+(encuentran defectos nuevos) → 18.18.5 → 18.18.8 → 18.18.9/10/11.
+
+### 18.19 Backlog consolidado del 17-nov-2026 [PENDIENTE]
+
+Ideas que hasta hoy vivían solo en `brainstorm.md` o en ningún documento, con esfuerzo,
+dependencia y valor esperado para que no se pierdan. **Ninguna está empezada.** Las que ya tienen
+ficha no se repiten: §18.15–§18.18 y `brainstorm.md` 1–13 siguen siendo su sitio.
+
+| # | Idea | Esfuerzo | Depende de | Valor esperado |
+|---|---|---|---|---|
+| 18.19.1 | Versionar `brainstorm.md` | mínimo | — | alto: hoy está sin trackear (`??`); un `git clean -fd` se lleva el backlog entero. En Windows `BRAINSTORM.MD` resuelve al mismo fichero, así que un `git add` cubre las dos grafías |
+| 18.19.2 | Segunda pasada de `INFORME_AUDITORIA_J106.md` | bajo | decisión del autor (solo referencias / referencias + nota / anexo) | alto: 146 citas, 10 a código que ya no existe y 8 hallazgos cerrados con la prosa obsoleta; el del J60/J6 ya está corregido |
+| 18.19.3 | `scripts/check_audit_refs.py --check` | bajo-medio | 18.19.2 | alto: las dos pasadas del J60/J6 se hicieron a mano (30 tokens de línea corregidos, 8 el último día) y el patrón se repite en cada auditoría. Resuelve cada `ruta:línea` contra el árbol y, con `--from-commit <sha>`, contra el commit auditado; falla si el fichero no existe o la línea se sale |
+| 18.19.4 | Guarda del fade 40/60 del LFO **[HECHO 17-nov]** | bajo | — | alto: `JunoLfoAnalogFadeGuardTests` fija la RC del perfil y que `analog.setDelay(0.0f)` siga antes de `nextSample()`. No reabrir |
+| 18.19.5 | `impulse` en la huella de los bancos de patches (`brainstorm.md` 2) | medio | 18.19.11 | alto: el ADSR es lo único que aporta el 6 frente al corpus del 60 y hoy solo mueve el RMS |
+| 18.19.6 | Invariantes de señal: HPF monótono, sub audible, coro I/II (`brainstorm.md` 7) **[CONECTADO, PENDIENTE INTEGRACION: 20/20, .cpp sin trackear]** | bajo-medio | — | alto: no necesitan regenerar nada y sobreviven a cualquier regeneración; es la única red que no depende de números copiados |
+| 18.19.7 | Columnas muertas del fixture (`octaveTranspose`, `volume`, `dcoRange`, `vcaLevel`) (`brainstorm.md` 8) | bajo | contrato literal (`brainstorm.md` 5, hecho) | medio: hoy el banco sintético no prueba 16'/8'/4' y dos columnas fingen cobertura |
+| 18.19.8 | Banco local en ctest (`scripts/test_local_bank.py`) (`brainstorm.md` 9) **[CONECTADO, PENDIENTE INTEGRACION: script y `add_test` sin trackear]** | bajo | ctest ya existe (T1, hecho) | medio: `Juno6LocalBank` pasa en sus dos modos (`SKIP`+0 sin `JUNO6_PATCHES_PATH`, `ALL PASS` de sus tres escenarios con un volcado de 28 000 bytes); es la barrera contra apuntar `JUNO6_PATCHES_PATH` a un volcado falso; hoy solo corre en este worktree: la CI no pasa por ctest y ni el script ni el `add_test` están en `HEAD` |
+| 18.19.9 | Cross-model 60↔6 sobre el mismo patch (`brainstorm.md` 10) | medio | líneas base del 60 y del 6 (hechas) | medio: alarma barata de un `getValueForModel` filtrándose donde no debe |
+| 18.19.10 | Barrido aleatorio acotado con semilla fija (`brainstorm.md` 11) | medio | 18.19.16 (arnés de finitud) | medio: cubre combinaciones extremas (resonancia alta + `envAmount` alto + coro II) que los patches curados evitan |
+| 18.19.11 | Regeneración asistida de líneas base con `--check` (`brainstorm.md` 12) | bajo | — | medio-alto: es el paso donde un cambio se cuela como «nueva verdad»; convierte el copiar-pegar en un diff revisable |
+| 18.19.12 | Detalles menores del fixture (`brainstorm.md` 13) | bajo | 18.19.5 si se tocan envolventes | bajo: polaridad I, `vcaMode` G, ruido audible y ventana de 0,9 s para pads lentos |
+| 18.19.13 | Salida JUnit/XML y código de salida con el número de fallos (T2) | medio | ctest (T1, hecho) | alto: hoy un fallo es «exit 1» entre miles de checks; con XML cada fallo es una anotación del PR |
+| 18.19.14 | Contratos de cabecera para J6 y KR-106 (T4) | bajo | — | alto: el 60 valida sus 28 etiquetas y los otros dos no; `getFloatValue()` convierte basura en 0, así que una columna desordenada carga datos falsos sin protestar |
+| 18.19.15 | Auditoría de tiempo real por motor (T9) | medio | — | medio-alto: el arpegiador ya cuenta alojamientos; extenderlo a LFO, ADSR, VCF, coro y cinta caza el pecado clásico de audio sin oír nada |
+| 18.19.16 | Guardas de NaN/Inf y denormales con semilla fija (T10) | bajo | — | medio: barrido por los extremos (attack 0,001, curvas ±1, `timeScale` 0) con 10⁶ muestras y aserción de finitud |
+| 18.19.17 | Property tests con semilla fija (T11) | medio | `--only=` (T3, hecho) | medio: monotonía de attack/decay, `|H| ≤ 1` del VCF en todo el barrido y round-trip de presets, sin flakiness |
+| 18.19.18 | Invariantes por modelo en `JunoUnitTests` (T12) | bajo | 18.18.2 (fila del modelo 0 en la matrix) | medio: convierte las tres compilaciones de CI en cobertura de nombre de producto, routing y rangos |
+| 18.19.19 | Golden hashes en vez de CSV grandes (T13) | medio | 18.17.9 (paridad Linux↔Windows) | medio: SHA-256 de los primeros N samples por caso; detecta deriva por compilador o `/arch` sin mantener megabytes |
+| 18.19.20 | Un solo motor de configure+build en los scripts (T14) | medio | 18.18.7 (runner local) | medio: el esqueleto está copiado en seis `.bat`; con `--dry-run` se prueban los flujos en vez de clonarlos a mano |
+| 18.19.21 | Caché de build en CI y captura del log cuando `CL.exe` sale 1 sin diagnóstico (T16) | bajo | — | medio: ~20 min por runner y tres modelos; el fallo mudo con `--parallel` ya apareció dos veces |
+| 18.19.22 | Cobertura acotada y mutación limitada a `EnvelopeAnalog`/`LfoAnalog` (T18) | alto | suite rápida (`--only=`) | medio-bajo: dirige el esfuerzo donde ya se vio que un cambio numérico se cuela o revienta tres checks a la vez |
+| 18.19.23 | Smoke de arranque automatizado de los Standalone (T19) | medio | pipeline CDP actual | medio-bajo: cierra el hueco entre «compila» y «arranca»; hoy la prueba de humo de los dos binarios es manual |
+| 18.19.24 | Presupuesto de warnings en CI (T20) | bajo | — | medio-alto: 11 warnings en el build limpio de `build_j60` (5 `C4100`, 4 `C4244`, 1 `C4456`, 1 `C4458`); sin contador que falle al subir, la limpieza se deshace en dos semanas |
+
+*Ya tienen sitio o están hechos (no reabrir)*: T1 y T3 (ctest y `--only=`, 17-nov), T5 ≈ 18.15.4,
+T6 ≈ 18.15.5, T7 (`ParameterEffectTests`), T8 = 18.16.3, T15 = 18.18.1, T17 = 18.19.11.
+Tanto 18.19.8 como 18.19.6 están **conectados pero sin integrar**: `Juno6SensitivityTests.cpp`
+(`CMakeLists.txt:428`, 20 comprobaciones, todas en verde) y el `add_test Juno6LocalBank`
+(`CMakeLists.txt:511`) corren en este worktree, pero ninguno de esos añadidos está en `HEAD` ni en el
+índice, `scripts/test_local_bank.py` tampoco, y la CI no pasa por ctest, así que ese verde no viaja.
+
+**Orden recomendado**: 18.19.1 (un minuto) → 18.19.2 y 18.19.3 (que el informe deje de mentir y no
+pueda volver a hacerlo) → 18.19.11 (hace revisable todo lo demás) → 18.19.5 → 18.19.7 → 18.19.9/10/12
+→ el resto de T por valor (18.19.13, 18.19.14,
+18.19.21, 18.19.16).
+
+### 18.20 Inventario de referencias heredadas del DeepMind 12 [PENDIENTE]
+
+El 6/60 comparte motores con otros proyectos de la suite vía `ABDShared/Code/SynthCore`, y uno de
+ellos viene de la especificación del DeepMind 12 (ADR-007). Este es el inventario de lo que hoy
+puede meter esa referencia en el audio del Juno-6, con su neutralización y su guarda. Lo que no sale
+de aquí no es herencia DM12 y no debe tratarse como tal.
+
+| # | Pieza | Dónde entra | Qué trae del DM12 | Neutralización hoy | Guarda | Decisión abierta |
+|---|---|---|---|---|---|---|
+| 18.20.1 | `abd::synth::LfoAnalog` (`SynthCore/LfoAnalog.h`) | `JunoLFO.h:8,103` (miembro `analog`) | reparto 40/60 de la rampa de delay y su forma de onda | `JunoLFO.cpp:218` `setDelay(0.0f)`; `:35` `setShape(kTriangle)`; `:217` `setRate(profile.rateHz(...))` | `JunoLfoAnalogFadeGuardTests` (`ModelRoutingTests.cpp:2313-2451`): RC del perfil en cinco puntos y `setDelay(0.0f)` antes de `nextSample()` | Si la guarda se queda en vigilar `analog.setDelay(` o pasa a «ningún setter de fade con argumento distinto de 0 en la rama analógica»; ADR-007 sigue descartando `setDelayShape` |
+| 18.20.2 | `LfoAnalog` fase y trigger | `JunoLFO.cpp:99` (`analog.trigger()`, sólo en MAN) | rearme de fase por flanco | AUTO deja el LFO libre; MAN rearma por tecla | `RenderFingerprintTests.cpp:1606-1621` (AUTO y MAN dan huellas distintas) | ninguna |
+| 18.20.3 | `abd::synth::EnvelopeAnalog` | no se incluye en este repo: de `SynthCore/` sólo entran `LfoAnalog`, `JunoLfoProfile`, `JunoDcoLfoDepth` y `ArpeggiatorJuno` | motor de envolvente genérico de la suite | no aplica, no está en la cadena de audio | ninguna | Si alguna vez se conecta al 6/60, decidir si su envolvente es la del 6 (RC más cuantización DAC) o heredada; hoy no hay evidencia de que sea DM12 |
+
+**No son herencia DM12** (para que nadie los meta en el inventario): `JunoLfoProfile` (ley del
+circuito del 6/60), `JunoDcoLfoDepth` (tabla medida del 6) y `ArpeggiatorJuno` (arpegiador del 60/6).
+Los tres viven en `SynthCore` por la regla de promoción de ABDShared, no por venir del DM12.
+
+### 18.21 Plan de cobertura de panel del J6 y matriz de sensibilidad [PARCIAL: 6 filas cubiertas]
+
+Base: los controles del panel del 6 del informe §3 (`vcaLevel` es EXTRA del plugin y no cuenta como
+control del panel), el fixture `Tests/fixtures/Juno6.csv` (14 filas, 28 columnas) y el contrato literal de
+`Juno6PatchBenchTests`. **La matriz es de expectativas, no de números medidos**: su meta es que cada
+control mueva al menos una métrica con signo conocido en un par de patches que sólo difieran en él,
+que es la invariante de `brainstorm.md` 7 / 18.19.6.
+
+Implementación: `Juno6SensitivityTests` (`Source/Core/Tests/Juno6SensitivityTests.cpp`), con el rig
+compartido en `Source/Core/Tests/RenderRig.h`. El libro de cobertura y la auditoría de mutación
+están en `Tests/fixtures/J6_SENSITIVITY_MATRIX.md`; las filas marcadas «cubierto» ya se ejecutan
+y las pendientes siguen abiertas.
+
+**Estado de las piezas cerradas:** modo estricto de fixtures, contrato literal, validación del
+banco local, bandas de fracción y los cuatro patches PWM ya están hechos (18-nov-2026); el
+`PARCIAL` del encabezado se refiere solo a la matriz de 21 controles, no a esas cinco piezas.
+
+**Cobertura hoy** (valores distintos en las 14 filas):
+
+| Control del panel | id / columna | En el fixture | Guarda que lo fija | Hueco |
+|---|---|---|---|---|
+| RANGE 16'/8'/4' | `dcoRange` / `octaveTranspose` | constante `2.0` y el mapper la ignora | — | sin cobertura (18.19.7) |
+| SUB on/off y nivel | `subEnabled`, `sub` | 2 / 7 valores | contrato de sub on/off | — |
+| PWM (anchura) | `dcoPwm` | `J6P 11`–`J6P 14`: 4 valores (0 / 0,30 / 0,45 / 0,60) | `kContract` | — |
+| MODE PWM | `pwmMode` | 3 valores (0, 1, 2) | `kContract` (modo, profundidad, pulso y sierra por fila) | — |
+| PULSE y SAW | `pulse`, `saw` | 2 / 2 valores | `kContract` | — |
+| LFO RATE | `lfoRate` | 11 valores | huellas distintas y tasa del perfil | — |
+| LFO DELAY | `lfoDelay` | 10 valores | `JunoLfoDelayCapTests` en el motor | el banco no mide el fade, sólo la huella |
+| LFO AUTO/MAN | `lfoMode` / `lfoTrig` | constante `0` | `RenderFingerprintTests.cpp:1606-1621` | el fixture no ejerce MAN |
+| LFO→DCO | `dcoLfo` | 8 valores | huellas | el banco no prueba profundidad por modelo (`JunoDcoLfoDepthTests` sí) |
+| HPF escalón y fracción | `hpf` | 10 valores, 4 bandas | `kContract` (banda por fila) | — |
+| VCF FREQ | `vcfFreq` | 12 valores | huellas | — |
+| VCF RES | `vcfRes` | 7 valores | huellas | sin invariante de resonancia |
+| VCF ENV ± | `vcfPolarity` | constante `0` | — | sin cobertura (18.19.12) |
+| VCF ENV | `vcfEnv` | 7 valores | huellas | — |
+| VCF LFO | `vcfLfo` | 8 valores | huellas | — |
+| VCF KYBD | `vcfKey` | 7 valores | huellas | el rig usa siempre C4: sin escenario por nota |
+| VCA ENV/GATE | `vcaMode` | constante `0` | — | sin cobertura |
+| VCA LEVEL | `vcaLevel` | no está en el CSV | — | EXTRA del plugin, fuera del panel |
+| ENV A/D/S/R | `attack`, `decay`, `sustain`, `release` | 11 / 7 / 6 / 11 valores | huellas | sin `impulse` (18.19.5) |
+| CHORUS I/II | `chorus` | 3 valores | contrato de coro | sin métrica de anchura estéreo |
+| NOISE | `noise` | 5 valores, todos ≤ 0,06 | — | nunca audible (18.19.12) |
+| VOLUME | `volume` | constante `0.8` y el mapper la ignora | — | columna muerta (18.19.7) |
+| OCTAVE TRANSPOSE | — | no existe parámetro | — | falta en el motor (informe §3) |
+
+**Matriz de sensibilidad** (par de patches que sólo difieren en el control; la métrica debe moverse
+como se dice, o el control está muerto para el banco):
+
+Los umbrales de `vcfFreq` y `envAmount` no son estimaciones: salen de la tabla de corte de
+`Tests/fixtures/VCF_CUTOFF_MAP.md`, derivada de `JunoVCF.cpp:78-146` y de la tabla DAC V4.
+
+| Control | Métrica que debe moverse | Signo esperado | Estado |
+|---|---|---|---|
+| HPF | `centroid` | sube al subir el corte, monótono | cubierto: `hpf` (`J6_SENSITIVITY_MATRIX.md`) |
+| SUB (nivel) | banda de 130,8 Hz (C3) y RMS | sube | cubierto: `sub`; la sonda nueva está en `RenderRig.h` |
+| PWM (MAN) | `zcr` y `centroid` | sin signo fijo, pero distinto al 0 % y al 100 % | cubierto: `pwm` |
+| MODE PWM | huella completa | L, M y E deben diferir entre sí | cubierto en el mapeo (`kContract`) y en audio (`pwm_mode`) |
+| PULSE con PWM 0 | `zcr` y `centroid` | `zcr` sube con el pulso; signo del centroide pendiente (ver auditoría) | cubierto: `pulse` |
+| LFO RATE | `zcr` y `centroid` en ventana de 1,5 s | la varianza crece con la tasa | a implementar |
+| LFO DELAY | RMS de los primeros 100 ms | baja al subir el delay | cubierto en el motor, no en el banco |
+| LFO→DCO | dispersión de `zcr` | crece | — |
+| VCF FREQ | `centroid` | sube (tabla: 3,5 octavas de corte entre 0,25 y 0,75) | umbral en `VCF_CUTOFF_MAP.md` |
+| VCF RES | `peak` | sube | a implementar |
+| VCF ENV | `centroid` dentro del ataque | sube con ataque corto (tabla: +7 octavas con `envAmount` 0,5 desde 0,25) | umbral en `VCF_CUTOFF_MAP.md`; el render depende de `impulse` (18.19.5) |
+| VCF KYBD | `zcr` | depende de la nota | falta escenario con nota distinta de C4 |
+| VCA GATE frente a ENV | RMS de la cola | GATE no deja cola | — |
+| ATTACK | `impulse` / pico de arranque | baja al subir el ataque | depende de `impulse` (18.19.5) |
+| DECAY, SUSTAIN, RELEASE | RMS de la cola | sube | a implementar |
+| CHORUS I/II | energía y anchura | distinta en los tres modos | falta métrica estéreo |
+| NOISE | RMS y `centroid` | suben | hoy el nivel máximo es 0,06 |
+| RANGE 16'/4' | `centroid` | baja o sube una octava | sin parámetro en el fixture (18.19.7) |
+
+### 18.22 Decisiones abiertas y cerradas que tocan estas listas [PENDIENTE]
+
+1. **Guarda del fade (18.19.4 y 18.20.1).** Implementada y en verde en el árbol; la decisión abierta
+   es su alcance: hoy vigila que exista un único `analog.setDelay(` con argumento `0.0f` antes de
+   `nextSample()`. Ampliarla a «ningún setter de fade de `LfoAnalog` con argumento distinto de 0»
+   exige conocer la API completa de `LfoAnalog` en ABDShared, que no se versiona en este repo.
+2. **`4.20` del VCF (`vcfFbScale`) — *cerrada el 2026-11-17*: se elimina el mando y se queda el literal.**
+   No está muerto, como dice el informe del 106: `JunoVCF.cpp:196` lo lee, `:209` lo sanea (≤ 0 → 4,20)
+   y `:289-290` lo usa como pre-ganancia del saturador con división de vuelta
+   (`OTASat(S·kFbScale·mDrive)/kFbScale`). El cociente anula la ganancia: el parámetro sólo mueve el codo
+   de `OTASat` —lo que ya gobierna `vcfSaturation` vía `mDrive` (`:205`)— y nunca escala la
+   realimentación `k` que prometen su nombre y su descripción (`CALIBRATION_PARAMETERS.md:166`).
+   Se va el parámetro, no el número: aplicarlo «de verdad» exigiría inventar el comportamiento del
+   BA662 (no hay medida del 4,20 en el repo, a diferencia de la tabla DAC) y con rango 1–10 sobre `k`
+   el filtro se autooscila mucho antes de llegar arriba; además, a valores ≠ 4,20 el efecto que hoy da
+   ya lo cubre `vcfSaturation`. Quitar el mando es **neutro en audio**: el literal se queda, no se
+   regenera ninguna línea base y ningún `calibration.json` del árbol lo fija.
+   Pasos (6 ficheros, sin compilar todavía):
+   - `CalibrationSettings.cpp:191`: borrar el `regTriple`. Con eso desaparecen la fila de la tabla de
+     calibración (la UI se genera con `getAllParams()`, `BridgeActions.cpp:58`) y la clave al siguiente
+     guardado (`save()` recorre el registro).
+   - `SynthParams.h:104`, `ParameterManager.h:174` y `ProcessorState.cpp:333`: quitar el campo, la copia
+     y el id de la lista que los presets no deben pisar.
+   - `JunoVCF.cpp:196` y `:207-209`: borrar la lectura y la guarda; `mFbScale` (`JunoVCF.h:278`) pasa a
+     constante con el mismo 4,20, así que la cuenta de `:289-290` no cambia.
+   - `CALIBRATION_PARAMETERS.md:166`: quitar la fila.
+   - `INFORME_AUDITORIA_J106.md:112` y `brainstorm.md:188`: cambiar las dos afirmaciones opuestas
+     («MUERTO» / «ya se aplica») por el hallazgo real, en la segunda pasada del informe (18.19.2).
+   Test que lo cierra: `ParameterEffectTests` no sirve (barre los 84 IDs del APVTS y éste es de
+   calibración). Es un test de migración: cargar un `calibration.json` con `vcfFbScale` y comprobar que
+   `load()` lo ignora sin error y que no llega a `SynthParams`. `load()` recorre el registro
+   (`CalibrationSettings.cpp:493-499`), así que el caso ya se cumple; el test lo fija y evita que un
+   `regTriple` futuro lo reviva. Rastro que queda en ficheros viejos: una clave huérfana hasta el
+   siguiente guardado, inocua.
+   Si algún día se mide el BA662, el 4,20 vuelve como constante documentada con su medida, no como mando.
+3. **Procedencia de las líneas base (18.15.4 y T5).** Falta decidir los campos (build del motor,
+   fecha, compilador, hash del fixture, modelo), dónde viven —bloque `provenance` del
+   `baseline_manifest.json` o cabecera de cada CSV— y si `Tests/fixtures/KR106_Presets.h`, hoy en el
+   índice como `A`, se versiona como procedencia del banco KR o se deja fuera.
+
+La matriz de sensibilidad ya está implementada para seis filas (HPF, sub, PWM MAN, MODE PWM,
+CHORUS y pulso) en `Juno6SensitivityTests`; el resto del inventario y las demás ideas siguen sin ejecutar
+(la 2 está decidida y sus pasos listados).
+
+### 18.23 Propuestas de documentación del 18-nov-2026 (citas, erratas y coherencia) [PENDIENTE]
+
+Lo hecho no se reabre: `scripts/check_report_citations.py` verifica las 277 citas de los dos
+informes —141 con símbolo comprobado, 10 aceptadas con aserción, 37 históricas, 46 externas y 43
+avisos— y en esa pasada aparecieron y se corrigieron dos citas más (`ui-sliders.js` y
+`ModelRoutingTests.cpp`). Sigue pendiente la segunda pasada de prosa y hallazgos de §18.19.2 y el
+`--from-commit` de §18.19.3. **Ninguna de las propuestas de esta sección está empezada.**
+
+| # | Propuesta | Por qué merece la pena | Valor | Coste |
+|---|---|---|---|---|
+| 18.23.1 | **Commit auditado en la cabecera**: añadir `**Commit auditado:** <sha>` y `**Última revisión:**` junto al `**Fecha:**` de los dos informes; el verificador lo imprime y, con `--from-commit`, comprueba contra él | Las dos cabeceras dicen 2026-11-12 y no dicen sobre qué árbol. Con el worktree en movimiento, «la cita era válida» no se puede reproducir ni fechar: es la diferencia entre un informe y una foto sin fecha. Una línea por informe | alto | mínimo |
+| 18.23.2 | **El verificador en CI** (job sin compilar: Python y el árbol) con el resumen como artefacto | Hoy el guardián corre solo si alguien se acuerda; un job de segundos es lo que impide que las citas vuelvan a envejecer entre auditorías. Es el complemento natural de §18.19.3, que solo pedía el script | alto | bajo |
+| 18.23.3 | **Citas históricas ancladas a commit**: `JunoVoice.cpp:235 @ d8564a1` en vez de un número suelto con *(histórico)* | Hay 37 citas históricas y su línea solo significa algo contra el blob de aquel día; hoy «histórico» es un salvoconducto que nadie puede verificar. Con el ancla, el verificador puede hacer `git show <sha>:<ruta>` y exigir el símbolo en esa versión | alto | bajo-medio |
+| 18.23.4 | **Resolver los `docs/*.md` citados y ausentes**: `ADSR_SPEC.md`, `DSP_ARCHITECTURE.md` y `CHORUS_SPEC.md` (5 citas entre los dos informes) | `docs/` solo contiene imágenes y zips: las tres referencias no se pueden leer y hoy están exentas por nombre exacto en el verificador. O se recuperan (historial/ABDShared, con commit) o las 5 citas apuntan a la fuente real; mientras tanto, el informe cita un documento que no existe | alto | bajo |
+| 18.23.5 | **Citas externas ancladas a versión**: `KR106Chorus.h @ <sha>`, `ABDShared @ eea8b2d`, junox `@ <commit>`; y que una exención caduque si ese nombre aparece en el repo | Son 46 citas (38 en el informe del 60/6): la mitad de lo que ese informe afirma se apoya en código que no viaja con el repo y que hoy puede ser cualquier checkout. Anclar la versión las hace reproducibles; la caducidad evita que una exención tape un fichero renombrado | alto | medio |
+| 18.23.6 | **Cerrar los 43 avisos**: que cada cita nombre su símbolo entre paréntesis, o enseñar al verificador el alcance (la función que contiene el rango) | Son las citas que la guarda no protege (16 en el 106, 27 en el 60/6): el diagrama de §1.2 y las filas donde el id del APVTS no es el campo (`unisonWidth`/`unisonStereoWidth`). Un 15 % de citas sin comprobar es el hueco por donde se escapará el próximo desfase | alto | medio |
+| 18.23.7 | **Pasar el verificador al resto de documentos**: `roadmap.md` (43 citas), `brainstorm.md` (20), `Tests/baseline/README.md` (2) y `CALIBRATION_PARAMETERS.md` (1) | Nunca se han comprobado y son los documentos con los que se decide; el roadmap cita 43 líneas que nadie ha revisado desde que se escribieron. Triar el resultado y arreglar lo que falle es la mitad del trabajo de §18.19.2 | alto | bajo |
+| 18.23.8 | **Glosario id APVTS ↔ campo ↔ etiqueta** y **convención de cita** (ruta completa desde la raíz, símbolo en el mismo paréntesis, rangos solo para bloques, `@sha` para histórico) | Esta sesión necesitó 10 citas aceptadas porque el nombre del informe no es el identificador del código (`vcfEnvRange`→`envRange`, `unisonWidth`→`unisonStereoWidth`), y un nombre suelto (`TalImporter.cpp`) resultó ambiguo entre dos ficheros. El glosario y la regla eliminan las dos clases de ruido, y el verificador puede exigirlas | alto | bajo-medio |
+| 18.23.9 | **Coherencia numérica y de citas entre informes**: una tabla única por magnitud (tasas del coro, retardos, 84 parámetros, curva de velocidad) y una cita canónica por bloque, con el otro informe remitiendo a ella | Los dos informes describen el mismo coro con 7,7 Hz (106) frente a 7,85/8,00 Hz (60/6 y `ANALISIS_KR106.md`), 0,513 frente a 0,514 Hz y 3,30 frente a 3,0 ms; y citan el mismo código con rangos distintos (`JunoVoice.cpp:505-514` frente a `:504-519`). Nada de eso se detecta hoy: el verificador valida cada cita por separado | alto | medio |
+| 18.23.10 | **Registro de erratas por informe**: apéndice «Correcciones de esta revisión» con fecha, cita o afirmación anterior, la nueva y el motivo | Esta semana se reescribieron unas 80 citas sin dejar rastro: un lector no puede distinguir lo corregido de lo que siempre se dijo, y la próxima revisión repetirá el debate. Es un apéndice corto y hace revisable cada diff del informe | medio-alto | bajo |
+| 18.23.11 | **Modo `--fix` en el verificador**: al fallar una cita, buscar el símbolo en el fichero y proponer la línea o rango candidato como diff | Las ~80 correcciones de esta semana se hicieron a mano, una por una; proponer la línea convierte la próxima auditoría en aceptar o rechazar, y deja el criterio (símbolo y rango) en el script | medio | medio |
+| 18.23.12 | **Enlaces y anclas**: sustituir los `file:///D:/desarrollos/...` del roadmap por rutas relativas y comprobar que cada `§N.N` citado existe como encabezado | Los enlaces absolutos mueren en cualquier otra máquina o en CI, y las referencias `§5.1`, `§7.1`, `§9` o `§12.5` se rompen al insertar una sección sin renumerar. Barato y evita un «no encuentro eso» en plena revisión | medio | bajo |
+
+**Orden recomendado**: 18.23.1 (una línea, y fecha todo lo demás) → 18.23.2 (que no vuelva a
+pasar) → 18.23.4 (barato y desbloquea citas) → 18.23.3 → 18.23.6 → 18.23.7 → 18.23.5 → 18.23.9 →
+18.23.8 → 18.23.10 → 18.23.11 → 18.23.12.
+
+Motivo del orden: primero lo que hace medible el resto (commit y CI), después lo que hoy no se puede
+verificar en absoluto (documentos ausentes, históricas, externas), luego lo que la guarda todavía no
+cubre (avisos y otros documentos) y al final la mejora del propio informe (coherencia y erratas) y
+del utillaje (`--fix`, enlaces).
+
+---
+
+## Sprint 12: Versión Superior / Extended Edition (Capacidades LFO Modernizadas de `ABDShared`)
+**Goal**: Incorporar en la edición extendida de JUNiO las prestaciones avanzadas del motor canónico recrecido `abd::synth::LfoAnalog` sin degradar ni alterar la emulación 1:1 de los modos vintage Juno-6, Juno-60 y Juno-106.
+- [ ] **Sincronización a Tempo BPM (Host Sync):** Activar `setTempoSync(true)` con 20 divisiones rítmicas (`SyncDivision`: compases completos, subdivisiones estándar, tresillos 'T' y con puntillo 'D') vinculadas a la rejilla métrica del DAW o arpegiador.
+- [ ] **Modos de Articulación `KeySyncMode`:**
+  - `Voice`: Retrigger de fase individual al disparar nota polifónica.
+  - `Beat`: Sincronización estricta por posición de compás del host (*Song Position*).
+  - `Free`: Comportamiento original libre y continuo del oscilador analógico Juno.
+- [ ] **Formas de Onda Ampliadas:** Exponer forma de onda `kPulse25` y transiciones continuas además del triángulo estándar y formas analógicas.
+- [ ] **Polaridad y Profundidad Normalizada:** Selección de modulación bipolar `[-1..+1]` o unipolar `[0..+1]` con control desacoplado de amplitud y bypass 0% CPU.
+- [ ] **Integración en UI:** Conmutador discreto *Extended / Vintage* en el panel de modulación para preservar al 100% la experiencia visual clásica del Juno-106 / Juno-60.

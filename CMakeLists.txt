@@ -2,6 +2,11 @@ cmake_minimum_required(VERSION 3.22)
 
 project(ABDSimpleJuno106 VERSION 0.0.1)
 
+# CTest a nivel de proyecto: los add_test de las suites estan al final del
+# fichero, pero la propiedad tiene que nacer aqui para que ctest encuentre el
+# CTestTestfile.cmake en la raiz del build dir (y no solo en un subdirectorio).
+enable_testing()
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -85,6 +90,23 @@ endif()
 # can use it for JunoModelConfig.h product name resolution.
 add_compile_definitions(JUNO_TARGET_MODEL=${JUNO_TARGET_MODEL})
 
+# --- Identificador del plugin: de aqui salen los dos CID del bundle VST3 ---
+# JUCE deriva los dos CID que declara el bundle (Audio Module Class y Component
+# Controller Class) de PLUGIN_MANUFACTURER_CODE + PLUGIN_CODE, y los escribe en
+# Contents/Resources/moduleinfo.json. Con PLUGIN_CODE fijo en J106 los dos
+# bundles declaraban exactamente lo mismo (hex = ASCII):
+#   ABCDEF019182FAEB 41626461 "Abda" 4A313036 "J106"
+#   ABCDEF011234ABCD 41626461 "Abda" 4A313036 "J106"
+# asi que build_j60 y build_j6 no podian convivir en un host: el segundo se
+# quedaba sin cargar. El 6 lleva su propio codigo (J006 -> ...4A303036); el 60
+# y el 106 se quedan en J106 a proposito, para no cambiar el identificador de
+# los bundles que ya estan instalados.
+set(VST3_PLUGIN_CODE "J106")
+
+if(JUNO_TARGET_MODEL EQUAL 3)
+    set(VST3_PLUGIN_CODE "${PRODUCT_PLUGIN_CODE}") # J006, del bloque de modelo
+endif()
+
 juce_add_plugin(ABDSimpleJuno106
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
@@ -93,11 +115,28 @@ juce_add_plugin(ABDSimpleJuno106
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     NEEDS_DIRECT2D TRUE
     PLUGIN_MANUFACTURER_CODE Abda
-    PLUGIN_CODE J106
+    PLUGIN_CODE ${VST3_PLUGIN_CODE}
     FORMATS ${PLUGIN_FORMATS}
     PRODUCT_NAME "${PRODUCT_DISPLAY_NAME}"
     NEEDS_WEBVIEW2 TRUE
 )
+
+# --- moduleinfo.json valido ---
+# El POST_BUILD que registra juce_add_plugin (juce_enable_vst3_manifest_step)
+# escribe Contents/Resources/moduleinfo.json con las comas finales que imprime
+# su helper, y ningun parser estricto lo acepta. Este paso corre despues del
+# suyo, sobre el mismo target _VST3, y lo deja en JSON estricto; el detalle esta
+# en scripts/sanitize_moduleinfo.cmake.
+if(TARGET ABDSimpleJuno106_VST3)
+    # Misma ruta que usa el paso de JUCE: el bundle del target _VST3.
+    get_target_property(ABD_VST3_BUNDLE ABDSimpleJuno106_VST3 JUCE_PLUGIN_ARTEFACT_FILE)
+
+    add_custom_command(TARGET ABDSimpleJuno106_VST3 POST_BUILD
+        COMMAND "${CMAKE_COMMAND}"
+            "-DMODULE_INFO=${ABD_VST3_BUNDLE}/Contents/Resources/moduleinfo.json"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/sanitize_moduleinfo.cmake"
+        VERBATIM)
+endif()
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/DspSources.cmake")
 
@@ -109,6 +148,7 @@ target_sources(ABDSimpleJuno106 PRIVATE
     Source/Core/ABDSimpleJuno106AudioProcessor.h
     Source/Core/PresetManager.h
     Source/Core/SynthParams.h
+    Source/Core/ParameterLayout.h
     Source/Core/JunoVoiceManager.h
     Source/Core/JunoTapeDecoder.h
     Source/Core/MidiLearnHandler.h
@@ -196,8 +236,11 @@ juce_add_binary_data(ABDSimpleJuno106_WebUI SOURCES
     Source/UI/WebUI/theme-manager.js
     Source/UI/WebUI/service.js
     Source/UI/WebUI/browser.js
+    Source/UI/WebUI/wasm-backend.js
+    Source/UI/WebUI/js/dsp-processor.js
     Source/UI/WebUI/style.css
     Source/UI/WebUI/service.css
+    Source/UI/WebUI/browser.css
     Source/UI/WebUI/fondo.png
     Source/UI/WebUI/interior.jpg
     Source/UI/WebUI/interior_2.jpg
@@ -289,7 +332,7 @@ juce_add_binary_data(ABDSimpleJuno106_WebUI SOURCES
     Source/UI/WebUI/css/settings.css
     Source/UI/WebUI/css/vars.css
 )
-message(STATUS "Registering 40 WebUI assets for BinaryData from Source/UI/WebUI/")
+message(STATUS "Registering WebUI assets for BinaryData from Source/UI/WebUI/")
 
 
 target_include_directories(ABDSimpleJuno106 PRIVATE 
@@ -303,26 +346,6 @@ target_include_directories(ABDSimpleJuno106 PRIVATE
 )
 
 juce_generate_juce_header(ABDSimpleJuno106)
-
-# ── Copy kV4Hz.bin to the build output directory ────────────────────
-# The runtime loader (DacHzTable.h) looks for this file next to the
-# executable. If absent it falls back to the compile-time constexpr table.
-add_custom_command(TARGET ABDSimpleJuno106 POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/Source/Synth/kV4Hz.bin"
-        "$<TARGET_FILE_DIR:ABDSimpleJuno106>"
-    COMMENT "Copying kV4Hz.bin to build output"
-)
-
-# Also copy for the test runner
-if(TARGET JunoUnitTests)
-    add_custom_command(TARGET JunoUnitTests POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CMAKE_CURRENT_SOURCE_DIR}/Source/Synth/kV4Hz.bin"
-            "$<TARGET_FILE_DIR:JunoUnitTests>"
-        COMMENT "Copying kV4Hz.bin to test output"
-    )
-endif()
 
 target_compile_definitions(ABDSimpleJuno106
     PUBLIC
@@ -402,11 +425,19 @@ target_sources(JunoUnitTests PRIVATE
     Source/Core/Tests/SmartImportHtmlTests.cpp
     Source/Core/Tests/ModelRoutingTests.cpp
     Source/Core/Tests/RenderFingerprintTests.cpp
+    Source/Core/Tests/Juno6SensitivityTests.cpp
+    Source/Core/Tests/FactoryPresetIntegrityTests.cpp
+    Source/Core/Tests/ParameterLayoutTests.cpp
+    Source/Core/Tests/WebUiResourceTests.cpp
     Source/Core/Tests/TapeEchoTests.cpp
     Source/Core/Tests/LfoTablesTests.cpp
     Source/Core/Tests/MidiLearnTests.cpp
+    Source/Core/Tests/CalibrationMigrationTests.cpp
     Source/Core/Tests/FixturePolicyTests.cpp
     Source/Core/Tests/StrictCsvTests.cpp
+    Source/Core/Tests/BaselineCoverageTests.cpp
+    Source/Core/Tests/BaselineManifestTests.cpp
+    Source/Core/Tests/ParameterEffectTests.cpp
     Source/Synth/JunoTapeEcho.cpp
     Source/Synth/JunoDCO.cpp
     Source/Synth/JunoADSR.cpp
@@ -454,5 +485,47 @@ target_include_directories(JunoUnitTests PRIVATE
     "${CMAKE_CURRENT_BINARY_DIR}/JunoUnitTests_artefacts/JuceLibraryCode"
 )
 juce_generate_juce_header(JunoUnitTests)
+
+# --- CTest: un solo punto de entrada para las dos suites ---
+# Registra los ejecutables para que `ctest -R <nombre>` funcione como describe
+# la documentacion de ABDShared, en vez de invocar los .exe a mano:
+#
+#   ctest --test-dir build_supersix -C Release -R JunoUnitTests --output-on-failure
+#   ctest --test-dir build_supersix -C Release -R ABDShared_SynthCore_Tests --output-on-failure
+#
+# WORKING_DIRECTORY es la raiz del repo: JunoUnitTests resuelve .repo-root
+# (o JUNO_REPO_ROOT) subiendo desde el cwd para encontrar fixtures y lineas base;
+# desde el build dir tambien lo encontraria, pero un build fuera del arbol no.
+# $<TARGET_FILE:...> apunta al ejecutable real de cada configuracion, con lo que
+# el mismo add_test vale para VS multi-config y para Makefiles.
+add_test(NAME JunoUnitTests COMMAND $<TARGET_FILE:JunoUnitTests>
+         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+
+# Banco local opcional del Juno-6. El script sale con 0 y avisa cuando
+# JUNO6_PATCHES_PATH no esta definido; con la variable presente ejecuta sus
+# tres escenarios (tamano incorrecto, banco valido y dump falso).
+# Se pasa el ejecutable de la configuracion actual para que funcione igual
+# con Visual Studio multi-config y con Makefiles.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME Juno6LocalBank
+             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_local_bank.py"
+                     "$<TARGET_FILE:JunoUnitTests>"
+             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(Juno6LocalBank PROPERTIES LABELS "optional;local-bank")
+else()
+    message(STATUS "ctest: Juno6LocalBank sin registrar (no se encontro Python3)")
+endif()
+
+# La suite del hermano solo existe si el configure pasa
+# ABDSHARED_BUILD_SYNTHCORE_TESTS=ON (build_tests.bat y verify_all_models.bat
+# ya lo hacen); sin ese target no hay nada que registrar y `ctest -R` no la
+# encontraria. Se avisa para que la ausencia no pase por un "no hay tests".
+if(TARGET ABDShared_SynthCore_Tests)
+    add_test(NAME ABDShared_SynthCore_Tests COMMAND $<TARGET_FILE:ABDShared_SynthCore_Tests>
+             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+else()
+    message(STATUS "ctest: ABDShared_SynthCore_Tests sin registrar (configure con -DABDSHARED_BUILD_SYNTHCORE_TESTS=ON)")
+endif()
 
 
