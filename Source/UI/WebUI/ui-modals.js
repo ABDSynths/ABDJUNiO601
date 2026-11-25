@@ -122,7 +122,7 @@ function handleDacTableClick(type) {
     if (type === 'import') {
         if (info) info.innerText = "OPENING FILE SELECTOR...";
         juce.serviceAction({ action: 'importDacTable' });
-    } else {
+    } else if (type === 'export') {
         if (info) info.innerText = "SAVING...";
         juce.serviceAction({ action: 'exportDacTable' });
     }
@@ -133,7 +133,7 @@ function handleVcaTableClick(type) {
     if (type === 'import') {
         if (info) info.innerText = "OPENING FILE SELECTOR...";
         juce.serviceAction({ action: 'importVcaTable' });
-    } else {
+    } else if (type === 'export') {
         if (info) info.innerText = "SAVING...";
         juce.serviceAction({ action: 'exportVcaTable' });
     }
@@ -144,7 +144,7 @@ function handleLfoSpeedTableClick(type) {
     if (type === 'import') {
         if (info) info.innerText = "OPENING FILE SELECTOR...";
         juce.serviceAction({ action: 'importLfoSpeedTable' });
-    } else {
+    } else if (type === 'export') {
         if (info) info.innerText = "SAVING...";
         juce.serviceAction({ action: 'exportLfoSpeedTable' });
     }
@@ -155,7 +155,7 @@ function handleLfoRampTableClick(type) {
     if (type === 'import') {
         if (info) info.innerText = "OPENING FILE SELECTOR...";
         juce.serviceAction({ action: 'importLfoRampTable' });
-    } else {
+    } else if (type === 'export') {
         if (info) info.innerText = "SAVING...";
         juce.serviceAction({ action: 'exportLfoRampTable' });
     }
@@ -166,13 +166,31 @@ function handleSubLevelTableClick(type) {
     if (type === 'import') {
         if (info) info.innerText = "OPENING FILE SELECTOR...";
         juce.serviceAction({ action: 'importSubLevelTable' });
-    } else {
+    } else if (type === 'export') {
         if (info) info.innerText = "SAVING...";
         juce.serviceAction({ action: 'exportSubLevelTable' });
     }
 }
 
 // --- TABLE IMPORT LISTENERS ---
+// El perfil completo responde con `onCalibrationImport` (codigo, tabla e
+// indice) y cada tabla con `on*TableImport` (bool). Las dos respuestas dejan
+// ademas un toast: un CSV rechazado no puede quedarse solo en el log.
+function describeCalibrationImportFailure(data) {
+    let text = 'Calibration import failed';
+    if (data.code) text += ' (' + data.code + ')';
+    if (data.table) text += ' [' + data.table + (data.index >= 0 ? '[' + data.index + ']' : '') + ']';
+    if (data.message) text += ': ' + data.message;
+    return text;
+}
+
+listenEvent('onCalibrationImport', (payload) => {
+    const ok = !!(payload && payload.ok);
+    showNotification(ok ? 'Calibration profile imported.'
+                        : describeCalibrationImportFailure(payload || {}),
+                     ok ? 'success' : 'error');
+});
+
 listenEvent('onTuningLoaded', (data) => {
     const info = document.getElementById('tuning-info');
     if (!info) return;
@@ -183,30 +201,24 @@ listenEvent('onTuningLoaded', (data) => {
     }
 });
 
-listenEvent('onDacTableImport', (ok) => {
-    const info = document.getElementById('dac-table-info');
-    if (info) info.innerText = ok ? 'Custom Table Loaded (4096 values)' : 'IMPORT FAILED - Check CSV format';
-});
+function listenTableImport(eventName, label, expectedValues, infoElementId) {
+    listenEvent(eventName, (ok) => {
+        const info = document.getElementById(infoElementId);
+        if (info) {
+            info.innerText = ok ? ('Custom Table Loaded (' + expectedValues + ' values)')
+                                : 'IMPORT FAILED - Check CSV format';
+        }
+        showNotification(ok ? (label + ' table imported.')
+                            : (label + ' table import failed - check the CSV format.'),
+                         ok ? 'success' : 'error');
+    });
+}
 
-listenEvent('onVcaTableImport', (ok) => {
-    const info = document.getElementById('vca-table-info');
-    if (info) info.innerText = ok ? 'Custom Table Loaded (256 values)' : 'IMPORT FAILED - Check CSV format';
-});
-
-listenEvent('onLfoSpeedTableImport', (ok) => {
-    const info = document.getElementById('lfo-speed-table-info');
-    if (info) info.innerText = ok ? 'Custom Table Loaded (128 values)' : 'IMPORT FAILED - Check CSV format';
-});
-
-listenEvent('onLfoRampTableImport', (ok) => {
-    const info = document.getElementById('lfo-ramp-table-info');
-    if (info) info.innerText = ok ? 'Custom Table Loaded (8 values)' : 'IMPORT FAILED - Check CSV format';
-});
-
-listenEvent('onSubLevelTableImport', (ok) => {
-    const info = document.getElementById('sub-level-table-info');
-    if (info) info.innerText = ok ? 'Custom Table Loaded (11 values)' : 'IMPORT FAILED - Check CSV format';
-});
+listenTableImport('onDacTableImport', 'DAC Hz', 4096, 'dac-table-info');
+listenTableImport('onVcaTableImport', 'VCA gain', 256, 'vca-table-info');
+listenTableImport('onLfoSpeedTableImport', 'LFO speed', 128, 'lfo-speed-table-info');
+listenTableImport('onLfoRampTableImport', 'LFO ramp', 8, 'lfo-ramp-table-info');
+listenTableImport('onSubLevelTableImport', 'Sub-osc level', 11, 'sub-level-table-info');
 
 // --- SAVE MODAL ---
 let pendingSaveSlot = -1;
@@ -273,6 +285,35 @@ function initUserSettingsSync() {
     }
 }
 
+// --- CALIBRATION RECOVERY BANNER ---
+// `modals.js` pinta el banner y su boton; aqui se decide cuando se ve y que
+// hace el boton (el bridge responde con onCalibrationRecoveredProfile).
+function renderCalibrationRecoveryBanner(pending) {
+    const banner = document.getElementById('calibration-recovery-banner');
+    if (banner) banner.style.display = pending ? 'flex' : 'none';
+}
+
+function acceptRecoveredProfileFromUI() {
+    if (!window.juce || typeof juce.serviceAction !== 'function') return;
+    juce.serviceAction({ action: 'acceptRecoveredProfile' });
+}
+
+listenEvent('onCalibrationRecoveryStatus', (payload) => {
+    const pending = !!(payload && payload.pending);
+    renderCalibrationRecoveryBanner(pending);
+    if (pending) {
+        showNotification('Calibration profile unreadable: saving is paused. Accept it in CALIBRATION.', 'error');
+    }
+});
+
+listenEvent('onCalibrationRecoveredProfile', (payload) => {
+    const ok = !!(payload && payload.ok);
+    renderCalibrationRecoveryBanner(!!(payload && payload.pending));
+    showNotification(ok ? 'Recovered calibration profile saved.'
+                        : 'Could not save the recovered calibration profile.',
+                     ok ? 'success' : 'error');
+});
+
 // --- GLOBAL NOTIFICATIONS ---
 function showNotification(message, type = 'success') {
     const toast = document.getElementById('notification-toast');
@@ -282,7 +323,10 @@ function showNotification(message, type = 'success') {
     msg.innerText = message;
     toast.className = `notification-toast active ${type}`;
 
-    setTimeout(() => {
+    // Sin cancelar el temporizador anterior, un aviso de exito podia borrar
+    // el de error que se acababa de mostrar.
+    clearTimeout(window.__notificationTimer);
+    window.__notificationTimer = setTimeout(() => {
         toast.className = 'notification-toast';
     }, 4000);
 }

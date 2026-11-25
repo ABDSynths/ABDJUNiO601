@@ -175,6 +175,7 @@ target_sources(ABDSimpleJuno106 PRIVATE
     Source/UI/WebView/BridgeActions.h
     Source/UI/WebView/BridgeImport.h
     Source/UI/WebView/BridgeService.h
+    Source/UI/WebView/CalibrationBridgeAction.h
     Source/UI/WebView/BridgeMenu.h
 
     Source/Synth/JunoADSR.h
@@ -433,6 +434,8 @@ target_sources(JunoUnitTests PRIVATE
     Source/Core/Tests/LfoTablesTests.cpp
     Source/Core/Tests/MidiLearnTests.cpp
     Source/Core/Tests/CalibrationMigrationTests.cpp
+    Source/Core/Tests/CalibrationTablesTests.cpp
+    Source/Core/Tests/CalibrationBridgeTests.cpp
     Source/Core/Tests/FixturePolicyTests.cpp
     Source/Core/Tests/StrictCsvTests.cpp
     Source/Core/Tests/BaselineCoverageTests.cpp

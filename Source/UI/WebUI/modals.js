@@ -133,6 +133,12 @@ const MODAL_SETTINGS = `
                             <span id="calibration-show-all-label">SHOW ALL (SUPER SIX MODE)</span>
                         </label>
                     </div>
+                    <!-- Aviso de perfil de calibracion recuperado: el bridge
+                         manda el estado al arrancar y tras aceptar. -->
+                    <div id="calibration-recovery-banner" class="service-section" style="display: none; margin-bottom: 15px; border: 1px solid #a50; background: rgba(170,85,0,0.15); padding: 12px; gap: 12px; align-items: center; justify-content: space-between;">
+                        <span style="font-size: 11px; color: #f0c060; line-height: 1.4;">The calibration profile on disk was unreadable and saving is paused. The recovered values (or factory defaults) are loaded in memory.</span>
+                        <button class="tuning-btn primary" onclick="acceptRecoveredProfileFromUI()" style="background: #a50; color: white; max-width: 220px;">ACCEPT RECOVERED PROFILE</button>
+                    </div>
                     <div id="service-params-list" style="padding-right: 15px;"></div>
                     <div class="service-section" style="margin-top: 15px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 15px;">
                          <button class="tuning-btn primary" id="btn-auto-tune-cal" onclick="ServiceMode.startAutoTune()" style="background: #a50; color: white;">RUN AUTO-VCF TUNE</button>

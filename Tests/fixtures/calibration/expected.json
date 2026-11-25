@@ -1,0 +1,7 @@
+{
+  "v1": { "chorusDelayI_J6": 3.3, "chorusDelayI_J60": 3.3, "chorusDelayI_J106": 3.3, "version": 5 },
+  "v2": { "chorusDelayI_J6": 3.3, "chorusDelayI_J60": 3.3, "chorusDelayI_J106": 3.3, "version": 5 },
+  "v3": { "chorusDelayI_J6": 3.2, "chorusDelayI_J60": 3.2, "chorusDelayI_J106": 3.2, "version": 5 },
+  "v4": { "sawMixAmp_J6": 0.55, "version": 5 },
+  "v5": { "hasCustomDacTable": true, "version": 5 }
+}
