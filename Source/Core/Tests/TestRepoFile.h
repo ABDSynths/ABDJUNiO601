@@ -139,8 +139,7 @@ inline juce::String describeRoot()
 
     return root.valid()
                ? "bajo la raiz " + root.dir.getFullPathName()
-               : juce::String("sin raiz de repo (define ") + kRepoRootEnvVar
-                     + " o deja la marca " + kRepoRootMarker + " en la raiz)";
+               : juce::String("sin raiz de repo (define ") + kRepoRootEnvVar + " o deja la marca " + kRepoRootMarker + " en la raiz)";
 }
 
 /**
@@ -221,7 +220,7 @@ struct FixtureCheck
     bool missing     = true;
     bool skipAllowed = false;
     bool undeclared  = false; // la ruta no figura en declaredArtifacts()
-    juce::String message; // listo para pasar a expect()
+    juce::String message;     // listo para pasar a expect()
 };
 
 /** Opciones de `requireFixture`, con nombre en el call site.
@@ -280,33 +279,31 @@ inline FixtureCheck requireFixture(const juce::String& relativePath,
     // fichero exista en este disco, un clon limpio no lo tendria y la cobertura
     // seria la de este checkout, no la del contrato. Es un error de programacion,
     // no una ausencia de entorno, asi que el flag de ausentes no lo tapa.
-    if (options.requireDeclared && ! isDeclaredArtifact(relativePath))
+    if (options.requireDeclared && !isDeclaredArtifact(relativePath))
     {
         check.missing     = true;
         check.skipAllowed = false;
         check.undeclared  = true;
         check.message     = "'" + relativePath + "' no esta declarado en declaredArtifacts()"
-                            " (Source/Core/Tests/TestRepoFile.h); anadelo con su"
-                            " politica repo/local";
+                                                 " (Source/Core/Tests/TestRepoFile.h); anadelo con su"
+                                                 " politica repo/local";
         return check;
     }
 
-    check.file        = findRepoFile(relativePath);
-    check.missing     = !check.file.existsAsFile();
+    check.file    = findRepoFile(relativePath);
+    check.missing = !check.file.existsAsFile();
     // El modo estricto gana al flag de permiso: se decide al final, para que
     // activarlo baste en cualquier entorno.
-    check.skipAllowed = options.allowMissing && ! options.strict;
+    check.skipAllowed = options.allowMissing && !options.strict;
 
     if (check.missing)
     {
         const juce::String reason =
             options.strict
-                ? " (fail-closed: " + juce::String(kRequireFixturesEnv)
-                      + "=1 no permite omitir; un checkout sin fixtures no puede salir en verde)"
+                ? " (fail-closed: " + juce::String(kRequireFixturesEnv) + "=1 no permite omitir; un checkout sin fixtures no puede salir en verde)"
                 : (options.allowMissing
                        ? " (omitido: " + juce::String(kAllowMissingFixturesEnv) + "=1)"
-                       : " (fail-closed: define " + juce::String(kAllowMissingFixturesEnv)
-                             + "=1 solo si de verdad quieres omitirlo)");
+                       : " (fail-closed: define " + juce::String(kAllowMissingFixturesEnv) + "=1 solo si de verdad quieres omitirlo)");
 
         check.message = "falta el fichero requerido '" + relativePath + "' " + describeRoot() + reason;
     }
@@ -346,28 +343,25 @@ struct RepoArtifact
 /** Tabla unica de fixtures y lineas base con su politica. */
 inline const std::vector<RepoArtifact>& declaredArtifacts()
 {
-    static const std::vector<RepoArtifact> table {
-        { "Tests/fixtures/Juno60.csv",                       ArtifactPolicy::repo },
-        // Perfiles de calibracion (formato v1..v5, el congelado y el resultado
-        // esperado): viajan con el codigo, asi que un clon limpio los tiene y
-        // el gate los exige; `CalibrationMigrationTests` consume v1.
-        { "Tests/fixtures/calibration/expected.json",        ArtifactPolicy::repo },
-        { "Tests/fixtures/calibration/v1.json",              ArtifactPolicy::repo },
-        { "Tests/fixtures/calibration/v2.json",              ArtifactPolicy::repo },
-        { "Tests/fixtures/calibration/v3.json",              ArtifactPolicy::repo },
-        { "Tests/fixtures/calibration/v4.json",              ArtifactPolicy::repo },
-        { "Tests/fixtures/calibration/v5.json",              ArtifactPolicy::repo },
-        { "Tests/fixtures/calibration/v5_frozen.json",       ArtifactPolicy::repo },
-        { "Tests/baseline/render_baseline.csv",              ArtifactPolicy::repo },
-        { "Tests/baseline/j60_patches_baseline.csv",         ArtifactPolicy::repo },
-        { "Tests/baseline/baseline_manifest.json",            ArtifactPolicy::repo },
-        { "J106_Factory_Bank.csv",                           ArtifactPolicy::repo },
-        { "Tests/fixtures/Juno6.csv",                        ArtifactPolicy::repo },
-        { "Tests/fixtures/KR106_J106.csv",                    ArtifactPolicy::repo },
-        { "Tests/baseline/j6_patches_baseline.csv",          ArtifactPolicy::repo },
-        { "Tests/baseline/j6_from_j60_patches_baseline.csv", ArtifactPolicy::repo },
-        { "Tests/baseline/j106_patches_baseline.csv",        ArtifactPolicy::repo },
-        { "Tests/baseline/j106_kr_patches_baseline.csv",     ArtifactPolicy::repo },
+    static const std::vector<RepoArtifact> table{
+        {"Tests/fixtures/Juno60.csv", ArtifactPolicy::repo},
+        // De los perfiles de calibracion solo `v1.json` lo pide una prueba
+        // (`CalibrationMigrationTests`, via `requireFixture`), asi que es el
+        // unico que el gate exige a un clon limpio. Los demas (v2..v5, el
+        // congelado y `expected.json`) viajan con el codigo como historico del
+        // formato, pero no se declaran: nadie los consume y declararlos `repo`
+        // prometeria un contrato que ninguna prueba mide.
+        {"Tests/fixtures/calibration/v1.json", ArtifactPolicy::repo},
+        {"Tests/baseline/render_baseline.csv", ArtifactPolicy::repo},
+        {"Tests/baseline/j60_patches_baseline.csv", ArtifactPolicy::repo},
+        {"Tests/baseline/baseline_manifest.json", ArtifactPolicy::repo},
+        {"J106_Factory_Bank.csv", ArtifactPolicy::repo},
+        {"Tests/fixtures/Juno6.csv", ArtifactPolicy::repo},
+        {"Tests/fixtures/KR106_J106.csv", ArtifactPolicy::repo},
+        {"Tests/baseline/j6_patches_baseline.csv", ArtifactPolicy::repo},
+        {"Tests/baseline/j6_from_j60_patches_baseline.csv", ArtifactPolicy::repo},
+        {"Tests/baseline/j106_patches_baseline.csv", ArtifactPolicy::repo},
+        {"Tests/baseline/j106_kr_patches_baseline.csv", ArtifactPolicy::repo},
         // Las grabaciones de cinta de `docs/` no se declaran aqui: son material
         // opcional que no se versiona, y los tests las resuelven con
         // `findDocsFile` (ver Tests/baseline/README.md).
@@ -414,12 +408,12 @@ inline bool isArtifactPath(const juce::String& relativePath)
 */
 inline juce::String artifactDeclarationError(const juce::String& relativePath)
 {
-    if (! isArtifactPath(relativePath) || isDeclaredArtifact(relativePath))
+    if (!isArtifactPath(relativePath) || isDeclaredArtifact(relativePath))
         return {};
 
     return "'" + relativePath + "' es un artefacto y no esta declarado en"
-           " declaredArtifacts() (Source/Core/Tests/TestRepoFile.h); anadelo"
-           " con su politica repo/local";
+                                " declaredArtifacts() (Source/Core/Tests/TestRepoFile.h); anadelo"
+                                " con su politica repo/local";
 }
 
 struct GitCommandResult
@@ -437,12 +431,12 @@ inline GitCommandResult runGit(const juce::File& repoRoot, const juce::StringArr
 {
     GitCommandResult result;
 
-    juce::StringArray command { "git", "-C", repoRoot.getFullPathName() };
+    juce::StringArray command{"git", "-C", repoRoot.getFullPathName()};
     command.addArray(args);
 
     juce::ChildProcess git;
 
-    if (! git.start(command, juce::ChildProcess::wantStdOut | juce::ChildProcess::wantStdErr))
+    if (!git.start(command, juce::ChildProcess::wantStdOut | juce::ChildProcess::wantStdErr))
     {
         result.output = "no se pudo lanzar git (no esta en el PATH?)";
         return result;
@@ -452,7 +446,7 @@ inline GitCommandResult runGit(const juce::File& repoRoot, const juce::StringArr
 
     // Un git colgado (hook, indice bloqueado, PATH raro) no puede colgar la
     // suite: se mata y se trata como "no verificado", nunca como verde.
-    if (! git.waitForProcessToFinish(kGitTimeoutMs))
+    if (!git.waitForProcessToFinish(kGitTimeoutMs))
     {
         git.kill();
         result.output   = "git no termino en " + juce::String(kGitTimeoutMs) + " ms";
@@ -488,20 +482,20 @@ inline GitTrackSnapshot readTrackedArtifacts(const juce::File& repoRoot,
 {
     GitTrackSnapshot snapshot;
 
-    if (! repoRoot.isDirectory() || relativePaths.isEmpty())
+    if (!repoRoot.isDirectory() || relativePaths.isEmpty())
     {
         snapshot.detail = "sin raiz o sin rutas que comprobar";
         return snapshot;
     }
 
-    juce::StringArray args { "ls-files", "--" };
+    juce::StringArray args{"ls-files", "--"};
 
     for (const auto& path : relativePaths)
         args.add(canonicalArtifactPath(path));
 
     const auto git = runGit(repoRoot, args);
 
-    if (! git.started)
+    if (!git.started)
     {
         snapshot.detail = git.output;
         return snapshot;
@@ -602,7 +596,7 @@ inline juce::String coverageReport()
     juce::String text;
     text += "--- COBERTURA: REPRODUCIBLE VS DEPENDE DE FIXTURE LOCAL ---\n";
 
-    int totalRows = 0;
+    int totalRows       = 0;
     int benchesWithRows = 0;
     text += "Bancos medidos en este clon:\n";
     for (const auto& bench : benchLedger())

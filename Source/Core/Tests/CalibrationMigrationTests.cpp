@@ -54,25 +54,33 @@ private:
         {
             // Ruta anclada a la raiz del repo (no al cwd): el fixture es un
             // perfil v1 real, sin `_version`, guardado por una build anterior.
-            const auto fixture = test_support::findRepoFile("Tests/fixtures/calibration/v1.json");
-            expect(fixture.existsAsFile(),
-                   "falta el fixture v1 " + test_support::describeRoot());
+            // Se pide por la politica fail-closed: sin el fixture la prueba
+            // falla, y solo se omite con `JUNO_ALLOW_MISSING_FIXTURES=1`.
+            const auto fixture = test_support::requireFixture("Tests/fixtures/calibration/v1.json");
 
-            if (fixture.existsAsFile())
+            // Un skip se anota: no cuenta como cobertura.
+            test_support::recordCoverageFile(getName(), "Tests/fixtures/calibration/v1.json",
+                                             !fixture.missing
+                                                 ? "ok"
+                                                 : (fixture.skipAllowed ? "omitido" : "ausente"));
+
+            if (fixture.missing)
             {
-                const auto configFile = dir.getChildFile("fixture_v1_config.json");
-                configFile.deleteFile();
-
-                ScopedConfigCalibration cal(configFile);
-                expect(cal.loadFromPath(fixture.getFullPathName().toStdString()),
-                       "el fixture v1 debe importarse");
-
-                for (int model = 0; model <= 2; ++model)
-                    expectWithinAbsoluteError(cal.getValueForModel("chorusDelayI", model),
-                                              3.3f, 1.0e-4f,
-                                              "el fixture v1 migra a 3.3 (modelo "
-                                                  + juce::String(model) + ")");
+                expect(fixture.skipAllowed, fixture.message);
+                return;
             }
+
+            const auto configFile = dir.getChildFile("fixture_v1_config.json");
+            configFile.deleteFile();
+
+            ScopedConfigCalibration cal(configFile);
+            expect(cal.loadFromPath(fixture.file.getFullPathName().toStdString()),
+                   "el fixture v1 debe importarse");
+
+            for (int model = 0; model <= 2; ++model)
+                expectWithinAbsoluteError(cal.getValueForModel("chorusDelayI", model),
+                                          3.3f, 1.0e-4f,
+                                          "el fixture v1 migra a 3.3 (modelo " + juce::String(model) + ")");
         }
     }
 
@@ -163,8 +171,7 @@ private:
 
             // El import guarda: el fichero tiene que quedar marcado como v3.
             expect(versionOf(configFile) == JunoConstants::kCurrentCalibrationVersion,
-                   "tras importar, el calibration.json queda en la version actual, no en "
-                       + juce::String(versionOf(configFile)));
+                   "tras importar, el calibration.json queda en la version actual, no en " + juce::String(versionOf(configFile)));
 
             ScopedConfigCalibration reloaded(configFile);
             reloaded.load();
@@ -192,7 +199,7 @@ private:
     {
         beginTest("Guardar y volver a cargar conserva la calibracion por modelo");
         {
-            const auto configFile = dir.getChildFile("roundtrip_config.json");
+            const auto configFile   = dir.getChildFile("roundtrip_config.json");
             const auto exportedFile = dir.getChildFile("roundtrip_export.json");
 
             ScopedConfigCalibration cal(configFile);
@@ -239,7 +246,7 @@ private:
     {
         beginTest("Un perfil ya migrado no cambia aunque lleve 3.2");
         {
-            const auto v3File = writeProfile(dir, "already_v3.json", 3.2f, 3.2f, 3.2f, 3);
+            const auto v3File     = writeProfile(dir, "already_v3.json", 3.2f, 3.2f, 3.2f, 3);
             const auto configFile = dir.getChildFile("already_v3_config.json");
 
             ScopedConfigCalibration cal(configFile);
@@ -290,8 +297,7 @@ private:
             auto* savedObj   = saved.getDynamicObject();
             expect(savedObj != nullptr, "el fichero guardado es un objeto JSON");
             if (savedObj != nullptr)
-                expect(savedObj->hasProperty("sawMixAmp_J6") && savedObj->hasProperty("sawMixAmp_J60")
-                           && savedObj->hasProperty("sawMixAmp_J106"),
+                expect(savedObj->hasProperty("sawMixAmp_J6") && savedObj->hasProperty("sawMixAmp_J60") && savedObj->hasProperty("sawMixAmp_J106"),
                        "el guardado explicita las tres copias");
         }
     }
@@ -387,8 +393,7 @@ private:
 
             expectWithinAbsoluteError(cal.getValue("sawMixAmp_J6"), 0.55f, 1.0e-4f,
                                       "los parametros del perfil v4 se cargan igual");
-            expect(!cal.hasCustomDacTable && !cal.hasCustomVcaTable && !cal.hasCustomLfoSpeedTable
-                       && !cal.hasCustomLfoRampTable && !cal.hasCustomSubLevelTable,
+            expect(!cal.hasCustomDacTable && !cal.hasCustomVcaTable && !cal.hasCustomLfoSpeedTable && !cal.hasCustomLfoRampTable && !cal.hasCustomSubLevelTable,
                    "un perfil sin _tables no activa ninguna tabla");
             expect(configFile.loadFileAsString() == before,
                    "cargar un v4 sin tablas no reescribe el fichero");
@@ -485,13 +490,13 @@ private:
                 flat->setProperty("_tables", badTables[i]);
 
                 const auto profile = writeFlatProfile(
-                    dir, "shape_tables_" + juce::String((int) i) + ".json", *flat,
+                    dir, "shape_tables_" + juce::String((int)i) + ".json", *flat,
                     JunoConstants::kCurrentCalibrationVersion);
-                const juce::String label(" (forma " + juce::String((int) i + 1) + ")");
+                const juce::String label(" (forma " + juce::String((int)i + 1) + ")");
 
                 ScopedConfigCalibration cal(configFile);
                 const float before = cal.getValue("sawMixAmp");
-                const auto result = cal.importProfile(profile.getFullPathName().toStdString());
+                const auto result  = cal.importProfile(profile.getFullPathName().toStdString());
 
                 expect(!result.ok(), "la forma incorrecta se rechaza" + label);
                 expect(result.code == Cal::ProfileImportResult::Code::invalidTable,
@@ -545,14 +550,12 @@ private:
 
             const auto broken = dir.getChildFile("broken_import.json");
             broken.replaceWithText("{ \"_version\": 5, esto no es JSON");
-            expect(cal.importProfile(broken.getFullPathName().toStdString()).code
-                       == Cal::ProfileImportResult::Code::invalidJson,
+            expect(cal.importProfile(broken.getFullPathName().toStdString()).code == Cal::ProfileImportResult::Code::invalidJson,
                    "un JSON roto es invalid_json");
 
             const auto missing = dir.getChildFile("missing_import.json");
             missing.deleteFile();
-            expect(cal.importProfile(missing.getFullPathName().toStdString()).code
-                       == Cal::ProfileImportResult::Code::fileNotFound,
+            expect(cal.importProfile(missing.getFullPathName().toStdString()).code == Cal::ProfileImportResult::Code::fileNotFound,
                    "un fichero ausente es file_not_found");
 
             // Modelo que este binario no sabe interpretar: no se aplica nada.
@@ -568,7 +571,7 @@ private:
             foreign.replaceWithText(juce::JSON::toString(juce::var(root.get())));
 
             const float before = cal.getValue("sawMixAmp");
-            const auto result = cal.importProfile(foreign.getFullPathName().toStdString());
+            const auto result  = cal.importProfile(foreign.getFullPathName().toStdString());
             expect(result.code == Cal::ProfileImportResult::Code::modelMismatch,
                    "un modelo desconocido es model_mismatch");
             expectWithinAbsoluteError(cal.getValue("sawMixAmp"), before, 1.0e-4f,
@@ -602,8 +605,7 @@ private:
             const int factoryRamp = cal.getLfoRampIncrement(0);
 
             const auto result = cal.importProfile(profile.getFullPathName().toStdString());
-            expect(result.code == Cal::ProfileImportResult::Code::invalidTable
-                       && result.table == "subLevel",
+            expect(result.code == Cal::ProfileImportResult::Code::invalidTable && result.table == "subLevel",
                    "el fallo se atribuye a la tabla de sub-osc");
             expect(!cal.hasCustomLfoRampTable,
                    "la rampa valida no se aplica a medias cuando otra tabla falla");
@@ -706,21 +708,18 @@ private:
 
             if (savedObj != nullptr)
             {
-                expect((int) savedObj->getProperty("_version") == 99,
+                expect((int)savedObj->getProperty("_version") == 99,
                        "la version futura se conserva y no se degrada a la actual");
-                expect((int) savedObj->getProperty("_version")
-                           != JunoConstants::kCurrentCalibrationVersion,
+                expect((int)savedObj->getProperty("_version") != JunoConstants::kCurrentCalibrationVersion,
                        "el perfil no se reescribe como la version actual");
-                expectWithinAbsoluteError((float) savedObj->getProperty("futureKnob"), 0.42f,
+                expectWithinAbsoluteError((float)savedObj->getProperty("futureKnob"), 0.42f,
                                           1.0e-4f,
                                           "las claves desconocidas de la raiz se conservan");
 
                 auto* savedStrings = savedObj->getProperty("_strings").getDynamicObject();
                 expect(savedStrings != nullptr && savedStrings->hasProperty("futurePreset"),
                        "las claves desconocidas de _strings se conservan");
-                expect(savedStrings != nullptr
-                           && savedStrings->getProperty("libraryPath").toString()
-                                  == juce::String(cal.getLibraryPath()),
+                expect(savedStrings != nullptr && savedStrings->getProperty("libraryPath").toString() == juce::String(cal.getLibraryPath()),
                        "la ruta conocida de _strings se conserva");
 
                 auto* savedTables = savedObj->getProperty("_tables").getDynamicObject();
@@ -730,12 +729,9 @@ private:
                 auto* savedDac = savedTables != nullptr
                                      ? savedTables->getProperty("dacHz").getDynamicObject()
                                      : nullptr;
-                expect(savedDac != nullptr
-                           && savedDac->getProperty("futureNote").toString() == "no perder",
+                expect(savedDac != nullptr && savedDac->getProperty("futureNote").toString() == "no perder",
                        "los campos desconocidos de una tabla conocida se conservan");
-                expect(savedDac != nullptr
-                           && savedDac->getProperty("values").getArray() != nullptr
-                           && savedDac->getProperty("values").getArray()->size() == 4096,
+                expect(savedDac != nullptr && savedDac->getProperty("values").getArray() != nullptr && savedDac->getProperty("values").getArray()->size() == 4096,
                        "la tabla conocida se guarda con su forma actual");
             }
 
@@ -790,12 +786,12 @@ private:
 
             if (savedObj != nullptr)
             {
-                expect((int) savedObj->getProperty("_version") == 99,
+                expect((int)savedObj->getProperty("_version") == 99,
                        "el import no degrada la version futura del perfil local");
-                expectWithinAbsoluteError((float) savedObj->getProperty("futureKnob"), 0.42f,
+                expectWithinAbsoluteError((float)savedObj->getProperty("futureKnob"), 0.42f,
                                           1.0e-4f,
                                           "el import conserva las claves desconocidas de la raiz");
-                expectWithinAbsoluteError((float) savedObj->getProperty("sawMixAmp"), 0.61f,
+                expectWithinAbsoluteError((float)savedObj->getProperty("sawMixAmp"), 0.61f,
                                           1.0e-4f,
                                           "el valor importado llega al disco");
             }
@@ -847,7 +843,7 @@ private:
 
             ScopedConfigCalibration cal(configFile);
             const int writesBefore = cal.profileWrites();
-            const auto result = cal.importProfile(importFile.getFullPathName().toStdString());
+            const auto result      = cal.importProfile(importFile.getFullPathName().toStdString());
             expect(result.ok(), "importar un perfil de una version futura es ok");
             expectWithinAbsoluteError(cal.getValue("sawMixAmp"), 0.61f, 1.0e-4f,
                                       "el valor conocido del perfil futuro se aplica");
@@ -859,12 +855,12 @@ private:
 
             if (savedObj != nullptr)
             {
-                expect((int) savedObj->getProperty("_version") == 99,
+                expect((int)savedObj->getProperty("_version") == 99,
                        "el perfil local adopta la version del importado");
-                expectWithinAbsoluteError((float) savedObj->getProperty("sawMixAmp"), 0.61f,
+                expectWithinAbsoluteError((float)savedObj->getProperty("sawMixAmp"), 0.61f,
                                           1.0e-4f,
                                           "el valor importado llega al disco");
-                expectWithinAbsoluteError((float) savedObj->getProperty("futureKnob"), 0.42f,
+                expectWithinAbsoluteError((float)savedObj->getProperty("futureKnob"), 0.42f,
                                           1.0e-4f,
                                           "la clave desconocida de la raiz no se descarta");
 
@@ -879,12 +875,9 @@ private:
                 auto* savedRamp = savedTables != nullptr
                                       ? savedTables->getProperty("lfoRamp").getDynamicObject()
                                       : nullptr;
-                expect(savedRamp != nullptr
-                           && savedRamp->getProperty("futureNote").toString() == "no perder",
+                expect(savedRamp != nullptr && savedRamp->getProperty("futureNote").toString() == "no perder",
                        "los campos desconocidos de una tabla conocida se conservan");
-                expect(savedRamp != nullptr
-                           && savedRamp->getProperty("values").getArray() != nullptr
-                           && savedRamp->getProperty("values").getArray()->size() == 8,
+                expect(savedRamp != nullptr && savedRamp->getProperty("values").getArray() != nullptr && savedRamp->getProperty("values").getArray()->size() == 8,
                        "la tabla conocida se guarda con su forma actual");
             }
 
@@ -925,10 +918,9 @@ private:
 
             if (savedObj != nullptr)
             {
-                expect((int) savedObj->getProperty("_version")
-                           == JunoConstants::kCurrentCalibrationVersion,
+                expect((int)savedObj->getProperty("_version") == JunoConstants::kCurrentCalibrationVersion,
                        "un import fallido no deja adoptada la version futura");
-                expect(! savedObj->hasProperty("futureKnob"),
+                expect(!savedObj->hasProperty("futureKnob"),
                        "un import fallido no deja claves del perfil futuro");
             }
         }
@@ -978,10 +970,9 @@ private:
 
             if (savedObj != nullptr)
             {
-                expect((int) savedObj->getProperty("_version")
-                           == JunoConstants::kCurrentCalibrationVersion,
+                expect((int)savedObj->getProperty("_version") == JunoConstants::kCurrentCalibrationVersion,
                        "un perfil de la version actual vuelve a escribirse como actual");
-                expect(! savedObj->hasProperty("futureKnob"),
+                expect(!savedObj->hasProperty("futureKnob"),
                        "la guardia no arrastra claves del perfil futuro anterior");
             }
         }
@@ -1006,7 +997,7 @@ private:
             int warnings = 0;
             mine.setOnExternalChangeCallback([&warnings] { ++warnings; });
 
-            expect(! mine.hasExternalChange(), "sin cambios externos no hay aviso");
+            expect(!mine.hasExternalChange(), "sin cambios externos no hay aviso");
 
             // Otra instancia del plugin guarda el mismo perfil.
             {
@@ -1020,19 +1011,19 @@ private:
             expect(mine.hasExternalChange(), "se detecta que el fichero cambio por fuera");
 
             mine.setValue("sawMixAmp", 0.8f, false);
-            expect(! mine.save(), "la instancia obsoleta no pisa el perfil ajeno");
+            expect(!mine.save(), "la instancia obsoleta no pisa el perfil ajeno");
             expect(warnings == 1, "el cambio externo se avisa una vez");
             expect(configFile.loadFileAsString() == externalText,
                    "el perfil de la otra instancia queda intacto");
             expectWithinAbsoluteError(mine.getValue("sawMixAmp"), 0.8f, 1.0e-4f,
                                       "el estado local no se pierde al rechazar el guardado");
 
-            expect(! mine.save(), "el rechazo se mantiene en intentos posteriores");
+            expect(!mine.save(), "el rechazo se mantiene en intentos posteriores");
             expect(warnings == 1, "el aviso no se repite en cada intento");
 
             // Recargar adopta el perfil externo y limpia la deteccion.
             mine.load();
-            expect(! mine.hasExternalChange(), "recargar limpia el cambio externo");
+            expect(!mine.hasExternalChange(), "recargar limpia el cambio externo");
             expectWithinAbsoluteError(mine.getValue("sawMixAmp"), 0.65f, 1.0e-4f,
                                       "recargar adopta el valor de la otra instancia");
             expect(mine.save(), "tras recargar se puede guardar sin conflicto");
@@ -1046,14 +1037,14 @@ private:
             }
 
             mine.setValue("sawMixAmp", 0.7f, false);
-            expect(! mine.save(), "sin force se sigue rechazando");
+            expect(!mine.save(), "sin force se sigue rechazando");
             expect(mine.save(true), "force sobrescribe el cambio externo");
 
             ScopedConfigCalibration reader(configFile);
             reader.load();
             expectWithinAbsoluteError(reader.getValue("sawMixAmp"), 0.7f, 1.0e-4f,
                                       "force deja el estado local en disco");
-            expect(! mine.hasExternalChange(), "tras force no queda aviso pendiente");
+            expect(!mine.hasExternalChange(), "tras force no queda aviso pendiente");
         }
     }
 
@@ -1090,7 +1081,7 @@ private:
             expectWithinAbsoluteError(cal.getValue("hpfFreq2"), 269.0f, 1.0f,
                                       "un parametro ausente queda en el default de Juno-6");
 
-            expect(! recorder.notices.empty(), "el import avisa de los valores cambiados");
+            expect(!recorder.notices.empty(), "el import avisa de los valores cambiados");
             expect(cal.profileWrites() == writesBefore + 1,
                    "el auto-cambio y el import guardan una sola vez");
             expect(recorder.writesWhenFirstNotified == writesBefore + 1,
@@ -1136,7 +1127,7 @@ private:
             expect(cal.getLfoRampIncrement(0) == 200 && cal.getLfoRampIncrement(7) == 207,
                    "la tabla toma los valores del perfil importado");
 
-            expect(! recorder.notices.empty(), "el import avisa de los valores cambiados");
+            expect(!recorder.notices.empty(), "el import avisa de los valores cambiados");
             expect(cal.profileWrites() == writesBefore + 1,
                    "el auto-cambio y el import guardan una sola vez");
             expect(recorder.writesWhenFirstNotified == writesBefore + 1,
@@ -1161,11 +1152,11 @@ private:
                 cal.customLfoRampTable[i] = (uint16_t)(100 + i);
             cal.hasCustomLfoRampTable = true;
             expect(cal.save(), "se escribe el perfil local");
-            const auto savedProfile = configFile.loadFileAsString();
-            const float beforeProfile = cal.getValue("calibrationProfile");
-            const float beforeMix = cal.getValue("sawMixAmp");
+            const auto savedProfile     = configFile.loadFileAsString();
+            const float beforeProfile   = cal.getValue("calibrationProfile");
+            const float beforeMix       = cal.getValue("sawMixAmp");
             const bool beforeRampActive = cal.hasCustomLfoRampTable;
-            const uint16_t beforeRamp0 = cal.getLfoRampIncrement(0);
+            const uint16_t beforeRamp0  = cal.getLfoRampIncrement(0);
 
             const auto importFile = writeRampTableProfile(dir, "single_model_reject_tables_import.json",
                                                           rampValues(200), otherModelName());
@@ -1177,7 +1168,7 @@ private:
             const auto result = cal.importProfile(importFile.getFullPathName().toStdString());
             expect(result.code == Cal::ProfileImportResult::Code::modelMismatch,
                    "un perfil de otro modelo es model_mismatch en un build de un solo modelo");
-            expect(! result.ok(), "el import rechazado no es ok");
+            expect(!result.ok(), "el import rechazado no es ok");
             expectWithinAbsoluteError(cal.getValue("calibrationProfile"), beforeProfile, 1.0e-4f,
                                       "el perfil activo no cambia");
             expectWithinAbsoluteError(cal.getValue("sawMixAmp"), beforeMix, 1.0e-4f,
@@ -1188,7 +1179,7 @@ private:
                    "la tabla conserva sus valores al rechazar");
             expect(configFile.loadFileAsString() == savedProfile,
                    "el rechazo no reescribe el perfil");
-            expect(! cal.loadFromPath(importFile.getFullPathName().toStdString()),
+            expect(!cal.loadFromPath(importFile.getFullPathName().toStdString()),
                    "loadFromPath devuelve false si el modelo no coincide");
             expectWithinAbsoluteError(cal.getValue("calibrationProfile"), beforeProfile, 1.0e-4f,
                                       "loadFromPath no cambia el perfil activo");
@@ -1206,7 +1197,7 @@ public:
 
         // El fixture v1 es de un Juno-106: en un build de un solo modelo de otro
         // modelo el import se rechaza por model_mismatch.
-#if ! defined(JUNO_TEST_SINGLE_MODEL) || JUNO_TEST_MODEL == 1
+#if !defined(JUNO_TEST_SINGLE_MODEL) || JUNO_TEST_MODEL == 1
         migratesV1Fixture(dir);
 #endif
 
@@ -1236,8 +1227,7 @@ public:
 
         // El auto-cambio de perfil solo existe donde el perfil se puede cambiar;
         // en un build de un solo modelo el perfil es fijo.
-#if ! defined(COMPILING_JUNO106) && ! defined(COMPILING_JUNO60) && ! defined(COMPILING_JUNO6) \
-    && ! defined(JUNO_TEST_SINGLE_MODEL)
+#if !defined(COMPILING_JUNO106) && !defined(COMPILING_JUNO60) && !defined(COMPILING_JUNO6) && !defined(JUNO_TEST_SINGLE_MODEL)
         crossModelImportSwitchesProfile(dir);
         crossModelImportKeepsTable(dir);
 #endif
