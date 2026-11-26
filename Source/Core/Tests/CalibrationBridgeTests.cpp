@@ -3,9 +3,9 @@
 
 #include <vector>
 
+#include "../../UI/WebView/CalibrationBridgeAction.h"
 #include "CalibrationTestHelpers.h"
 #include "TestRepoFile.h"
-#include "../../UI/WebView/CalibrationBridgeAction.h"
 
 /**
  * Cableado de la accion de bridge `acceptRecoveredProfile`.
@@ -39,7 +39,8 @@ public:
             backupValues->setProperty("sawMixAmp", 0.73);
             expect(writeFlatProfile(workDir, "calibration.json.bak",
                                     *backupValues,
-                                    JunoConstants::kCurrentCalibrationVersion).existsAsFile(),
+                                    JunoConstants::kCurrentCalibrationVersion)
+                       .existsAsFile(),
                    "se escribe el backup valido de prueba");
             expect(configFile.replaceWithText("{ esto no es JSON"),
                    "el perfil principal de prueba queda ilegible");
@@ -53,7 +54,7 @@ public:
             expect(run.handled, "el cableado reconoce el nombre acceptRecoveredProfile");
             expectPayload(run, true, false);
 
-            expect(! cal.hasUnreadableProfile(), "aceptar levanta el bloqueo");
+            expect(!cal.hasUnreadableProfile(), "aceptar levanta el bloqueo");
 
             ScopedConfigCalibration reloaded(configFile);
             reloaded.load();
@@ -77,7 +78,7 @@ public:
             cal.load();
             expect(cal.hasUnreadableProfile(),
                    "la aceptacion parte de un perfil recuperado pendiente");
-            expect(! configFile.existsAsFile(),
+            expect(!configFile.existsAsFile(),
                    "el perfil ilegible se aparta y deja libre la ruta");
 
             // Un directorio en la ruta del perfil hace fallar la escritura.
@@ -99,7 +100,7 @@ public:
             ScopedConfigCalibration cal(dir.getChildFile("bridge_other_action.json"));
 
             const auto run = dispatch(cal, "acceptRecoveredProfileX");
-            expect(! run.handled, "el cableado no atiende un nombre parecido");
+            expect(!run.handled, "el cableado no atiende un nombre parecido");
             expect(run.dispatches.empty(), "una accion ajena no despacha ningun evento");
         }
 
@@ -108,7 +109,7 @@ public:
             const auto uiFile = test_support::requireRepoFile(
                 *this, "Source/UI/WebUI/ui-modals.js",
                 "cableado JS de acceptRecoveredProfile");
-            if (! uiFile.existsAsFile())
+            if (!uiFile.existsAsFile())
                 return;
 
             const juce::String ui = compact(uiFile.loadFileAsString());
@@ -121,6 +122,87 @@ public:
                    "la UI debe leer ok del payload");
             expect(ui.contains("payload.pending"),
                    "la UI debe leer pending del payload");
+        }
+
+        beginTest("La UI cablea las cinco clearCustom*Table y el badge de estado");
+        {
+            const auto uiFile = test_support::requireRepoFile(
+                *this, "Source/UI/WebUI/ui-modals.js",
+                "cableado JS de las tablas personalizadas");
+            if (!uiFile.existsAsFile())
+                return;
+
+            const juce::String ui = compact(uiFile.loadFileAsString());
+
+            for (const char* action : {"clearCustomDacTable", "clearCustomVcaTable",
+                                       "clearCustomLfoSpeedTable", "clearCustomLfoRampTable",
+                                       "clearCustomSubLevelTable"})
+            {
+                expect(ui.contains(juce::String("'") + action + "'"),
+                       juce::String("la UI debe enviar la accion ") + action);
+            }
+
+            expect(ui.contains("action:'calibrationTableState'"),
+                   "la UI debe pedir el estado real de las tablas al bridge");
+            expect(ui.contains("listenEvent('onCustomTableState'"),
+                   "la UI debe escuchar el estado real de las tablas");
+            expect(ui.contains("listenEvent('onCustomTableCleared'"),
+                   "la UI debe consumir onCustomTableCleared, no solo emitirlo el bridge");
+        }
+
+        beginTest("switchTab pide el estado de las tablas al abrir calibracion");
+        {
+            // La cadena `action:'calibrationTableState'` sola no demuestra nada:
+            // vive en `requestCustomTableState()`, asi que borrar la llamada de
+            // `switchTab` dejaria la suite en verde. Aqui se extrae el cuerpo
+            // real de la funcion y la rama de calibracion, y se exige la
+            // llamada dentro de esa rama.
+            const auto uiFile = test_support::requireRepoFile(
+                *this, "Source/UI/WebUI/ui-modals.js",
+                "auto-request de calibrationTableState en switchTab");
+            if (!uiFile.existsAsFile())
+                return;
+
+            const juce::String ui = compact(uiFile.loadFileAsString());
+
+            const int tabStart = ui.indexOf("functionswitchTab(tabName)");
+            expect(tabStart >= 0, "la UI debe definir switchTab(tabName)");
+
+            if (tabStart < 0)
+                return;
+
+            const juce::String tabBody = bracedBlock(ui, tabStart);
+            expect(tabBody.isNotEmpty(), "switchTab debe tener un cuerpo entre llaves");
+
+            if (tabBody.isEmpty())
+                return;
+
+            const int branchAt = tabBody.indexOf("if(tabName==='calibration')");
+            expect(branchAt >= 0, "switchTab debe abrir la rama de calibracion");
+
+            if (branchAt < 0)
+                return;
+
+            const juce::String branch = bracedBlock(tabBody, branchAt);
+            expect(branch.contains("requestCustomTableState();"),
+                   "switchTab debe llamar a requestCustomTableState() dentro de la rama de calibracion");
+        }
+
+        beginTest("La UI pone un boton CLEAR por tabla");
+        {
+            const auto markup = test_support::requireRepoFile(
+                *this, "Source/UI/WebUI/modals.js",
+                "botones CLEAR de las tablas personalizadas");
+            if (!markup.existsAsFile())
+                return;
+
+            const juce::String html = compact(markup.loadFileAsString());
+
+            for (const char* key : {"dacHz", "vcaGain", "lfoSpeed", "lfoRamp", "subLevel"})
+            {
+                expect(html.contains(juce::String("clearCustomTable('") + key + "')"),
+                       juce::String("la tabla ") + key + " debe tener su boton CLEAR");
+            }
         }
     }
 
@@ -150,9 +232,8 @@ private:
         run.handled = BridgeService::handleAcceptRecoveredProfile(
             action,
             cal,
-            [&run](const juce::String& event, const juce::var& payload)
-            {
-                run.dispatches.push_back({ event, payload });
+            [&run](const juce::String& event, const juce::var& payload) {
+                run.dispatches.push_back({event, payload});
             });
         return run;
     }
@@ -173,9 +254,9 @@ private:
         if (state == nullptr)
             return;
 
-        expect(state->hasProperty("ok") && ((bool) state->getProperty("ok")) == ok,
+        expect(state->hasProperty("ok") && ((bool)state->getProperty("ok")) == ok,
                juce::String("el payload lleva ok=") + (ok ? "true" : "false"));
-        expect(state->hasProperty("pending") && ((bool) state->getProperty("pending")) == pending,
+        expect(state->hasProperty("pending") && ((bool)state->getProperty("pending")) == pending,
                juce::String("el payload lleva pending=") + (pending ? "true" : "false"));
     }
 
@@ -183,6 +264,36 @@ private:
     static juce::String compact(const juce::String& s)
     {
         return s.removeCharacters(" \t\r\n");
+    }
+
+    /**
+        Bloque entre la primera `{` desde `from` y la `}` que la equilibra.
+        Permite quedarse con el cuerpo de una funcion o de una rama concreta
+        sin depender del orden ni de los saltos de linea del fichero.
+    */
+    static juce::String bracedBlock(const juce::String& source, int from)
+    {
+        if (from < 0)
+            return {};
+
+        const int open = source.indexOfChar(from, '{');
+
+        if (open < 0)
+            return {};
+
+        int depth = 0;
+
+        for (int i = open; i < source.length(); ++i)
+        {
+            const auto c = source[i];
+
+            if (c == '{')
+                ++depth;
+            else if (c == '}' && --depth == 0)
+                return source.substring(open, i + 1);
+        }
+
+        return {};
     }
 };
 

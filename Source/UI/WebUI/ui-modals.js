@@ -59,6 +59,10 @@ function switchTab(tabName) {
         document.querySelectorAll('.service-section').forEach(sec => {
             sec.style.display = 'block';
         });
+        // Solicitar el estado real de las tablas personalizadas al bridge
+        // cuando se abre el panel de calibración, para que los badges reflejen
+        // el estado actual (hasCustom*) en lugar de permanecer en 'Default Factory Table'.
+        requestCustomTableState();
     }
 
     // 1. Update Buttons
@@ -172,6 +176,10 @@ function handleSubLevelTableClick(type) {
     }
 }
 
+// clearCustomTable(key) vive en el bloque CUSTOM TABLE STATUS de mas abajo: los
+// botones CLEAR de modals.js lo llaman directo, sin pasar por los handlers de
+// import/export.
+
 // --- TABLE IMPORT LISTENERS ---
 // El perfil completo responde con `onCalibrationImport` (codigo, tabla e
 // indice) y cada tabla con `on*TableImport` (bool). Las dos respuestas dejan
@@ -219,6 +227,57 @@ listenTableImport('onVcaTableImport', 'VCA gain', 256, 'vca-table-info');
 listenTableImport('onLfoSpeedTableImport', 'LFO speed', 128, 'lfo-speed-table-info');
 listenTableImport('onLfoRampTableImport', 'LFO ramp', 8, 'lfo-ramp-table-info');
 listenTableImport('onSubLevelTableImport', 'Sub-osc level', 11, 'sub-level-table-info');
+
+// --- CUSTOM TABLE STATUS + CLEAR ---
+// Las acciones clearCustom*Table del bridge ya existian (y estan probadas en
+// CalibrationTablesTests) pero no tenian productor en la WebUI: importar un CSV
+// no tenia vuelta a la tabla de fabrica sin editar el JSON a mano. Aqui se
+// cablean con un boton por tabla y un badge de estado REAL: `hasCustom*` lo
+// manda el bridge, porque una tabla importada sobrevive a reiniciar y la
+// etiqueta fija de fabrica mentiria.
+const CUSTOM_TABLE_INFO = {
+    dacHz:    { elementId: 'dac-table-info',       label: 'DAC Hz',        values: 4096, clearAction: 'clearCustomDacTable' },
+    vcaGain:  { elementId: 'vca-table-info',       label: 'VCA gain',      values: 256,  clearAction: 'clearCustomVcaTable' },
+    lfoSpeed: { elementId: 'lfo-speed-table-info', label: 'LFO speed',     values: 128,  clearAction: 'clearCustomLfoSpeedTable' },
+    lfoRamp:  { elementId: 'lfo-ramp-table-info',  label: 'LFO ramp',      values: 8,    clearAction: 'clearCustomLfoRampTable' },
+    subLevel: { elementId: 'sub-level-table-info', label: 'Sub-osc level', values: 11,   clearAction: 'clearCustomSubLevelTable' }
+};
+
+function setCustomTableBadge(key, active) {
+    const info = CUSTOM_TABLE_INFO[key];
+    if (!info) return;
+    const el = document.getElementById(info.elementId);
+    if (!el) return;
+    el.innerText = active ? ('Custom Table Active (' + info.values + ' values)')
+                          : ('Default Factory Table (' + info.values + ' values)');
+    el.style.color = active ? 'var(--juno-orange)' : '#888';
+}
+
+function clearCustomTable(key) {
+    const info = CUSTOM_TABLE_INFO[key];
+    if (!info || !window.juce || typeof juce.serviceAction !== 'function') return;
+    if (!confirm('Clear the custom ' + info.label + ' table and use the factory table?')) return;
+    const el = document.getElementById(info.elementId);
+    if (el) el.innerText = 'CLEARING...';
+    juce.serviceAction({ action: info.clearAction });
+}
+
+function requestCustomTableState() {
+    if (!window.juce || typeof juce.serviceAction !== 'function') return;
+    juce.serviceAction({ action: 'calibrationTableState' });
+}
+
+listenEvent('onCustomTableState', (payload) => {
+    if (!payload) return;
+    Object.keys(CUSTOM_TABLE_INFO).forEach(key => setCustomTableBadge(key, !!payload[key]));
+});
+
+listenEvent('onCustomTableCleared', (payload) => {
+    const key = payload && payload.table;
+    const info = CUSTOM_TABLE_INFO[key];
+    setCustomTableBadge(key, false);
+    showNotification((info ? info.label : key) + ' table cleared - factory table active.', 'success');
+});
 
 // --- SAVE MODAL ---
 let pendingSaveSlot = -1;

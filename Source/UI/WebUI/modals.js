@@ -152,6 +152,7 @@ const MODAL_SETTINGS = `
                                 <div style="display: flex; gap: 10px; width: 100%;">
                                     <button class="tuning-btn" style="flex: 1;" id="btn-import-dac" onclick="handleDacTableClick('import')">IMPORT DAC TABLE (.CSV)</button>
                                     <button class="tuning-btn" style="flex: 1;" id="btn-export-dac" onclick="handleDacTableClick('export')">EXPORT DAC TABLE (.CSV)</button>
+                                    <button class="tuning-btn" style="flex: 1; background: #600;" id="btn-clear-dac" onclick="clearCustomTable('dacHz')">CLEAR DAC TABLE</button>
                                 </div>
                                 <div id="dac-table-info" style="font-size: 11px; color: #888; text-align: center; margin-top: 8px; font-weight: bold; letter-spacing: 0.5px;">Default Factory Table (4096 values)</div>
                             </div>
@@ -166,6 +167,7 @@ const MODAL_SETTINGS = `
                                 <div style="display: flex; gap: 10px; width: 100%;">
                                     <button class="tuning-btn" style="flex: 1;" id="btn-import-vca" onclick="handleVcaTableClick('import')">IMPORT VCA TABLE (.CSV)</button>
                                     <button class="tuning-btn" style="flex: 1;" id="btn-export-vca" onclick="handleVcaTableClick('export')">EXPORT VCA TABLE (.CSV)</button>
+                                    <button class="tuning-btn" style="flex: 1; background: #600;" id="btn-clear-vca" onclick="clearCustomTable('vcaGain')">CLEAR VCA TABLE</button>
                                 </div>
                                 <div id="vca-table-info" style="font-size: 11px; color: #888; text-align: center; margin-top: 8px; font-weight: bold; letter-spacing: 0.5px;">Default Factory Table (256 values)</div>
                             </div>
@@ -180,6 +182,7 @@ const MODAL_SETTINGS = `
                                 <div style="display: flex; gap: 10px; width: 100%;">
                                     <button class="tuning-btn" style="flex: 1;" id="btn-import-lfo-speed" onclick="handleLfoSpeedTableClick('import')">IMPORT LFO SPEED TABLE (.CSV)</button>
                                     <button class="tuning-btn" style="flex: 1;" id="btn-export-lfo-speed" onclick="handleLfoSpeedTableClick('export')">EXPORT LFO SPEED TABLE (.CSV)</button>
+                                    <button class="tuning-btn" style="flex: 1; background: #600;" id="btn-clear-lfo-speed" onclick="clearCustomTable('lfoSpeed')">CLEAR LFO SPEED TABLE</button>
                                 </div>
                                 <div id="lfo-speed-table-info" style="font-size: 11px; color: #888; text-align: center; margin-top: 8px; font-weight: bold; letter-spacing: 0.5px;">Default Factory Table (128 values)</div>
                             </div>
@@ -194,6 +197,7 @@ const MODAL_SETTINGS = `
                                 <div style="display: flex; gap: 10px; width: 100%;">
                                     <button class="tuning-btn" style="flex: 1;" id="btn-import-lfo-ramp" onclick="handleLfoRampTableClick('import')">IMPORT LFO RAMP TABLE (.CSV)</button>
                                     <button class="tuning-btn" style="flex: 1;" id="btn-export-lfo-ramp" onclick="handleLfoRampTableClick('export')">EXPORT LFO RAMP TABLE (.CSV)</button>
+                                    <button class="tuning-btn" style="flex: 1; background: #600;" id="btn-clear-lfo-ramp" onclick="clearCustomTable('lfoRamp')">CLEAR LFO RAMP TABLE</button>
                                 </div>
                                 <div id="lfo-ramp-table-info" style="font-size: 11px; color: #888; text-align: center; margin-top: 8px; font-weight: bold; letter-spacing: 0.5px;">Default Factory Table (8 values)</div>
                             </div>
@@ -208,6 +212,7 @@ const MODAL_SETTINGS = `
                                 <div style="display: flex; gap: 10px; width: 100%;">
                                     <button class="tuning-btn" style="flex: 1;" id="btn-import-sub-level" onclick="handleSubLevelTableClick('import')">IMPORT SUB-OSC LEVEL TABLE (.CSV)</button>
                                     <button class="tuning-btn" style="flex: 1;" id="btn-export-sub-level" onclick="handleSubLevelTableClick('export')">EXPORT SUB-OSC LEVEL TABLE (.CSV)</button>
+                                    <button class="tuning-btn" style="flex: 1; background: #600;" id="btn-clear-sub-level" onclick="clearCustomTable('subLevel')">CLEAR SUB-OSC LEVEL TABLE</button>
                                 </div>
                                 <div id="sub-level-table-info" style="font-size: 11px; color: #888; text-align: center; margin-top: 8px; font-weight: bold; letter-spacing: 0.5px;">Default Factory Table (11 values)</div>
                             </div>

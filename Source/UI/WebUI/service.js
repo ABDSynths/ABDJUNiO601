@@ -79,6 +79,12 @@ const ServiceMode = {
             this.params = [];
             this.renderParams();
         }
+
+        // Las tablas personalizadas son estado nativo (`hasCustom*`), no texto:
+        // se pide al abrir el panel para que el badge de las tablas no muestre
+        // "Default Factory Table" con una tabla importada en una sesion
+        // anterior. La funcion vive en ui-modals.js.
+        if (typeof requestCustomTableState === 'function') requestCustomTableState();
     },
 
     renderParams() {

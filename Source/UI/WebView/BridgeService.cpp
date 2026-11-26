@@ -53,6 +53,19 @@ juce::var calibrationRecoveryStatus(ABDSimpleJuno106AudioProcessor& audioProcess
     return juce::var(obj.get());
 }
 
+juce::var calibrationTableState(ABDSimpleJuno106AudioProcessor& audioProcessor)
+{
+    auto& cal = audioProcessor.getCalibrationSettings();
+
+    juce::DynamicObject::Ptr obj = new juce::DynamicObject();
+    obj->setProperty("dacHz", cal.hasCustomDacTable);
+    obj->setProperty("vcaGain", cal.hasCustomVcaTable);
+    obj->setProperty("lfoSpeed", cal.hasCustomLfoSpeedTable);
+    obj->setProperty("lfoRamp", cal.hasCustomLfoRampTable);
+    obj->setProperty("subLevel", cal.hasCustomSubLevelTable);
+    return juce::var(obj.get());
+}
+
 void serviceAction(
     ABDSimpleJuno106AudioProcessor& audioProcessor,
     std::unique_ptr<juce::FileChooser>& fileChooser,
@@ -93,6 +106,9 @@ void serviceAction(
             else if (action == "calibrationRecoveryStatus") {
                 dispatchToJS("onCalibrationRecoveryStatus",
                              calibrationRecoveryStatus(audioProcessor));
+            }
+            else if (action == "calibrationTableState") {
+                dispatchToJS("onCustomTableState", calibrationTableState(audioProcessor));
             }
             else if (action == "clearCustomDacTable") {
                 audioProcessor.getCalibrationSettings().clearCustomDacTable();
