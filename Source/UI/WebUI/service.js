@@ -603,34 +603,11 @@ const ServiceMode = {
         }
     },
 
-    testScalePlaying: false,
     playTestScale() {
-        this.testScalePlaying = !this.testScalePlaying;
-        const btn = document.getElementById('btn-test-scale');
-        if (btn) {
-            btn.innerText = this.testScalePlaying ? 'STOP TEST SCALE' : 'PLAY TEST SCALE';
-            btn.style.background = this.testScalePlaying ? '#060' : '';
-        }
         juce.serviceAction({ action: 'playTestScale' });
     },
 
-    isRecordingAudio: false,
     toggleRecord() {
-        this.isRecordingAudio = !this.isRecordingAudio;
-        const btn = document.getElementById('btn-record-audio');
-        const txt = document.getElementById('record-text');
-        
-        if (btn && txt) {
-            if (this.isRecordingAudio) {
-                btn.classList.add('recording');
-                btn.style.background = '#600';
-                txt.innerText = 'STOP RECORDING';
-            } else {
-                btn.classList.remove('recording');
-                btn.style.background = '';
-                txt.innerText = 'RECORD AUDIO';
-            }
-        }
         juce.serviceAction({ action: 'toggleRecord' });
     },
 
@@ -659,24 +636,43 @@ const ServiceMode = {
             await juce.serviceAction({ action: 'resetCategory', category: cat });
             await this.refreshParams();
         }
-    },
-
-    onHostEvent(msg) {
-        if (msg.id === 'onCalibrationImported') {
-            this.refreshParams();
-        }
     }
 };
 
 window.ServiceMode = ServiceMode;
 
-// Listen for calibration import event using unified mechanism
-if (typeof listenEvent === 'function') {
-    listenEvent('onCalibrationImported', () => ServiceMode.refreshParams());
-} else if (window.juce) {
-    window.addEventListener('message', (event) => {
-        if (event.data && event.data.type === 'juce-event') {
-            ServiceMode.onHostEvent(event.data.payload);
+// El bridge manda `onCalibrationImport` con el diagnostico; no existe un
+// evento aparte `onCalibrationImported`, asi que el panel se quedaba con los
+// valores previos al importar. Solo refrescamos si el import fue bueno.
+// `listenEvent` viene de bridge-core.js, que se carga antes que este fichero.
+listenEvent('onCalibrationImport', (payload) => {
+    if (payload && payload.ok) ServiceMode.refreshParams();
+});
+
+// Update test scale button label when host state changes
+listenEvent('onTestScaleState', (payload) => {
+    const isActive = payload && payload.toBoolean();
+    const btn = document.getElementById('btn-test-scale');
+    if (btn) {
+        btn.innerText = isActive ? 'STOP TEST SCALE' : 'PLAY TEST SCALE';
+        btn.style.background = isActive ? '#060' : '';
+    }
+});
+
+// Update record button label when host state changes
+listenEvent('onRecordingState', (payload) => {
+    const isRecording = payload && payload.toBoolean();
+    const btn = document.getElementById('btn-record-audio');
+    const txt = document.getElementById('record-text');
+    if (btn && txt) {
+        if (isRecording) {
+            btn.classList.add('recording');
+            btn.style.background = '#600';
+            txt.innerText = 'STOP RECORDING';
+        } else {
+            btn.classList.remove('recording');
+            btn.style.background = '';
+            txt.innerText = 'RECORD AUDIO';
         }
-    });
-}
+    }
+});
