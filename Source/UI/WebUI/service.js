@@ -1,6 +1,30 @@
 // service.js - Service Mode Logic for JUNiO 601
 
 /**
+ * Detects if running in WASM standalone mode (no native JUCE bridge).
+ * In WASM, serviceAction and getCalibrationParams are no-ops, so Service Mode
+ * functionality is not available. Hide the UI to avoid broken buttons.
+ */
+function isWasmStandaloneMode() {
+    const backend = getBackend();
+    // getBackend priority: __JUCE__ (native) > juce (bridge) > __juce__ > juceBackend (WASM shim with no-ops)
+    // If the backend is the WASM shim (no __JUCE__, no window.juce), we're in standalone mode.
+    // The WASM shim has getCalibrationParams: () => Promise.resolve([]) and serviceAction: () => {}
+    if (!window.__JUCE__ && !window.juce && !window.__juce__) {
+        // Further confirm it's the WASM shim and not just missing everything
+        if (backend && backend.getCalibrationParams && backend.serviceAction) {
+            // Check if they are the no-op implementations from wasm-backend.js
+            const gc = backend.getCalibrationParams;
+            const sa = backend.serviceAction;
+            if (gc && gc.toString().includes('Promise.resolve([])') && sa && sa.toString().includes('function () => {}')) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/**
  * Returns the compiled JUNO_TARGET_MODEL value from initData.
  * 0 = Super Six, 1 = J-106, 2 = J-60, 3 = J-6
  */
@@ -43,7 +67,22 @@ const ServiceMode = {
     },
 
     async init() {
-        console.log("ServiceMode: Initializing...");
+        // Si estamos en modo standalone WASM (sin puente nativo JUCE), los
+        // métodos serviceAction y getCalibrationParams son no-ops, por lo que el
+        // modo Service Mode no funciona. Ocultar el panel para evitar botones
+        // que aparentan funcionar pero no hacen nada.
+        if (isWasmStandaloneMode()) {
+            console.log("ServiceMode: modo standalone WASM detectado, ocultando panel");
+            const container = document.getElementById('service-params-list');
+            if (container) container.closest('.settings-content').classList.add('hidden');
+            const calTab = document.querySelector('.tab-btn.active[onclick*="calibration"]');
+            if (calTab) calTab.classList.add('hidden');
+            return;
+        }
+
+        // `refreshParams` ya captura los errores del backend; esto solo evita que
+        // un fallo de render impida pintar los botones de voz y que la promesa
+        // rechace sin nadie esperandola (modals.js llama a init sin await).
         try {
             await this.refreshParams();
         } catch (e) {
