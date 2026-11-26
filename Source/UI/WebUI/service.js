@@ -57,6 +57,50 @@ function applySkinTheme(skinVal) {
 }
 window.applySkinTheme = applySkinTheme;
 
+/** Etiquetas de los parametros que se pintan como desplegable en vez de slider. */
+const SERVICE_CHOICE_LABELS = {
+    "calibrationProfile": { 0: "JUNO-6 (1982)", 1: "JUNO-60 (1982)", 2: "JUNO-106 (1984)", 3: "SUPER SIX (HYBRID)" },
+    "midiChannel": { 0: "OMNI", 1: "1", 2: "2", 3: "3", 4: "4", 5: "5", 6: "6", 7: "7", 8: "8", 9: "9", 10: "10", 11: "11", 12: "12", 13: "13", 14: "14", 15: "15", 16: "16" },
+    "numVoices": { 1: "1 (MONO)", 2: "2", 4: "4", 6: "6 (CLASSIC)", 8: "8", 12: "12", 16: "16 (MAX)" },
+    "benderRange": { 1: "1 SEMI", 2: "2 SEMIS", 3: "3 SEMIS", 4: "4 SEMIS", 7: "5th", 12: "OCTAVE" },
+    "midiFunction": { 0: "I (NOTES)", 1: "II (+PATCH)", 2: "III (+SYSEX)" },
+    "sustainPedalInvert": { 0: "NORMAL", 1: "INVERTED" },
+    "enableLogging": { 0: "OFF", 1: "ON" },
+    "skinType": { 0: "CLASSIC BLUE", 1: "JUNO-60 CLASSIC", 2: "JUNO-6 ANALOG", 3: "JUNO-106 CLASSIC", 4: "JUNO-106S DARK", 5: "TR-808 SEQUENCER", 6: "DEEPMIND AMBER", 7: "SPACE ECHO RE-201", 8: "ARP 2600 RETRO", 9: "JP-80X0 SUPERSÄW" },
+    "delayReverbType": { 0: "WAVEGUIDE (SPRING)", 1: "SCHROEDER (DARK)", 2: "SCHROEDER (HYBRID)" }
+};
+
+/** Defaults de los modelos de circuito por perfil (0=J6, 1=J60, 2=J106, 3=Super Six). */
+const PROFILE_MODEL_DEFAULTS = {
+    0: { "modelDCO": 0.0, "modelHPF": 0.0, "modelVCF": 0.0, "modelADSR": 0.0, "modelChorus": 0.0, "modelArp": 0.0, "modelPoly": 0.0, "modelPorta": 0.0, "modelUnison": 0.0 },
+    1: { "modelDCO": 0.5, "modelHPF": 0.5, "modelVCF": 0.5, "modelADSR": 0.5, "modelChorus": 0.5, "modelArp": 0.5, "modelPoly": 0.5, "modelPorta": 0.5, "modelUnison": 0.5 },
+    2: { "modelDCO": 1.0, "modelHPF": 1.0, "modelVCF": 1.0, "modelADSR": 1.0, "modelChorus": 1.0, "modelArp": 1.0, "modelPoly": 1.0, "modelPorta": 1.0, "modelUnison": 1.0 },
+    3: { "modelDCO": 1.0, "modelHPF": 1.0, "modelVCF": 1.0, "modelADSR": 1.0, "modelChorus": 1.0, "modelArp": 0.5, "modelPoly": 1.0, "modelPorta": 1.0, "modelUnison": 1.0 }
+};
+
+/** Etiquetas del selector de modelo de circuito activo de cada categoria. */
+const CIRCUIT_MODEL_LABELS = {
+    "modelPoly": { 0: "Juno-6 (Analog / Shockley)", 0.5: "Juno-60 (LFO / Shockley)", 1: "Juno-106 (uPD7811 / Boaris)" },
+    "modelDCO": { 0: "Juno-6 (Continuous DCO)", 0.5: "Juno-60 (Standard DCO)", 1: "Juno-106 (Quartz Clock)" },
+    "modelHPF": { 0: "Juno-6 (Continuous HPF)", 0.5: "Juno-60 (Discrete 4-Pos HPF)", 1: "Juno-106 (Active Bass Boost)" },
+    "modelVCF": { 0: "Juno-6 (IR3109 SoftClip)", 0.5: "Juno-60 (IR3109 Classic)", 1: "Juno-106 (80017A Emulation)" },
+    "modelADSR": { 0: "Juno-6 (Analog RC)", 0.5: "Juno-60 (RC Envelope)", 1: "Juno-106 (Digital Ticks)" },
+    "modelChorus": { 0: "Juno-6 (Classic BBD)", 0.5: "Juno-60 (MN3009 Wide)", 1: "Juno-106 (Hiss Emulation)" }
+};
+
+/** En builds de un solo modelo solo se ofrecen las skins de ese modelo y las
+    universales (5-9); Super Six ve la lista completa. */
+function skinChoicesForBuild(allChoices) {
+    const universal = { 5: allChoices[5], 6: allChoices[6], 7: allChoices[7], 8: allChoices[8], 9: allChoices[9] };
+
+    switch (getCompiledTargetModel()) {
+        case 1: return Object.assign({ 3: allChoices[3], 4: allChoices[4] }, universal);
+        case 2: return Object.assign({ 1: allChoices[1] }, universal);
+        case 3: return Object.assign({ 2: allChoices[2] }, universal);
+        default: return allChoices;
+    }
+}
+
 const ServiceMode = {
     params: [],
     showAllParams: false,
@@ -249,16 +293,7 @@ const ServiceMode = {
             modelRow.style.paddingBottom = '12px';
             modelRow.style.marginBottom = '12px';
 
-            const modelOptions = {
-                "modelPoly": { 0: "Juno-6 (Analog / Shockley)", 0.5: "Juno-60 (LFO / Shockley)", 1: "Juno-106 (uPD7811 / Boaris)" },
-                "modelDCO": { 0: "Juno-6 (Continuous DCO)", 0.5: "Juno-60 (Standard DCO)", 1: "Juno-106 (Quartz Clock)" },
-                "modelHPF": { 0: "Juno-6 (Continuous HPF)", 0.5: "Juno-60 (Discrete 4-Pos HPF)", 1: "Juno-106 (Active Bass Boost)" },
-                "modelVCF": { 0: "Juno-6 (IR3109 SoftClip)", 0.5: "Juno-60 (IR3109 Classic)", 1: "Juno-106 (80017A Emulation)" },
-                "modelADSR": { 0: "Juno-6 (Analog RC)", 0.5: "Juno-60 (RC Envelope)", 1: "Juno-106 (Digital Ticks)" },
-                "modelChorus": { 0: "Juno-6 (Classic BBD)", 0.5: "Juno-60 (MN3009 Wide)", 1: "Juno-106 (Hiss Emulation)" }
-            };
-
-            const options = Object.entries(modelOptions[modelParamId]).map(([val, lbl]) =>
+            const options = Object.entries(CIRCUIT_MODEL_LABELS[modelParamId]).map(([val, lbl]) =>
                 `<option value="${val}" ${Math.abs(modelVal - parseFloat(val)) < 0.1 ? 'selected' : ''}>${lbl}</option>`
             ).join('');
 
@@ -266,7 +301,7 @@ const ServiceMode = {
                 <div class="service-param-info">
                     <span class="service-param-label" style="color: var(--juno-orange); font-weight: bold;">ACTIVE CIRCUIT MODEL</span>
                     <div class="service-param-values">
-                        <span class="service-param-value" id="val-${modelParamId}" style="color: var(--juno-orange); font-weight: bold;">${modelOptions[modelParamId][modelVal] || ''}</span>
+                        <span class="service-param-value" id="val-${modelParamId}" style="color: var(--juno-orange); font-weight: bold;">${CIRCUIT_MODEL_LABELS[modelParamId][modelVal] || ''}</span>
                     </div>
                 </div>
                 <div class="service-slider-row">
@@ -294,37 +329,11 @@ const ServiceMode = {
                 const fmtDef = p.isInteger ? Math.round(p.defaultValue) : p.defaultValue.toFixed(2);
                 const unitStr = p.unit || '';
 
-                // List of parameters that should be rendered as SELECT instead of SLIDER
-                const choiceParams = {
-                    "calibrationProfile": { 0: "JUNO-6 (1982)", 1: "JUNO-60 (1982)", 2: "JUNO-106 (1984)", 3: "SUPER SIX (HYBRID)" },
-                    "midiChannel": { 0: "OMNI", 1: "1", 2: "2", 3: "3", 4: "4", 5: "5", 6: "6", 7: "7", 8: "8", 9: "9", 10: "10", 11: "11", 12: "12", 13: "13", 14: "14", 15: "15", 16: "16" },
-                    "numVoices": { 1: "1 (MONO)", 2: "2", 4: "4", 6: "6 (CLASSIC)", 8: "8", 12: "12", 16: "16 (MAX)" },
-                    "benderRange": { 1: "1 SEMI", 2: "2 SEMIS", 3: "3 SEMIS", 4: "4 SEMIS", 7: "5th", 12: "OCTAVE" },
-                    "midiFunction": { 0: "I (NOTES)", 1: "II (+PATCH)", 2: "III (+SYSEX)" },
-                    "sustainPedalInvert": { 0: "NORMAL", 1: "INVERTED" },
-                    "enableLogging": { 0: "OFF", 1: "ON" },
-                    "skinType": { 0: "CLASSIC BLUE", 1: "JUNO-60 CLASSIC", 2: "JUNO-6 ANALOG", 3: "JUNO-106 CLASSIC", 4: "JUNO-106S DARK", 5: "TR-808 SEQUENCER", 6: "DEEPMIND AMBER", 7: "SPACE ECHO RE-201", 8: "ARP 2600 RETRO", 9: "JP-80X0 SUPERSÄW" },
-                    "delayReverbType": { 0: "WAVEGUIDE (SPRING)", 1: "SCHROEDER (DARK)", 2: "SCHROEDER (HYBRID)" }
-                };
-
-                if (choiceParams[p.id]) {
-                    let currentChoices = choiceParams[p.id];
-                    if (p.id === 'skinType') {
-                        const targetModel = getCompiledTargetModel();
-                        if (targetModel === 0) {
-                            // Super Six: all 9 skins available regardless of profile
-                            currentChoices = choiceParams[p.id];
-                        } else if (targetModel === 1) {
-                            // J-106: 106 themes + universal skins
-                            currentChoices = { 3: "JUNO-106 CLASSIC", 4: "JUNO-106S DARK", 5: "TR-808 SEQUENCER", 6: "DEEPMIND AMBER", 7: "SPACE ECHO RE-201", 8: "ARP 2600 RETRO", 9: "JP-80X0 SUPERSÄW" };
-                        } else if (targetModel === 2) {
-                            // J-60: 60 theme + universal skins
-                            currentChoices = { 1: "JUNO-60 CLASSIC", 5: "TR-808 SEQUENCER", 6: "DEEPMIND AMBER", 7: "SPACE ECHO RE-201", 8: "ARP 2600 RETRO", 9: "JP-80X0 SUPERSÄW" };
-                        } else if (targetModel === 3) {
-                            // J-6: 6 theme + universal skins
-                            currentChoices = { 2: "JUNO-6 ANALOG", 5: "TR-808 SEQUENCER", 6: "DEEPMIND AMBER", 7: "SPACE ECHO RE-201", 8: "ARP 2600 RETRO", 9: "JP-80X0 SUPERSÄW" };
-                        }
-                    }
+                // Los parametros con etiqueta fija se pintan como SELECT, no como slider.
+                if (SERVICE_CHOICE_LABELS[p.id]) {
+                    const currentChoices = p.id === 'skinType'
+                        ? skinChoicesForBuild(SERVICE_CHOICE_LABELS[p.id])
+                        : SERVICE_CHOICE_LABELS[p.id];
 
                     const options = Object.entries(currentChoices).map(([val, lbl]) => 
                         `<option value="${val}" ${Math.round(p.currentValue) == val ? 'selected' : ''}>${lbl}</option>`
@@ -381,22 +390,10 @@ const ServiceMode = {
         const val = parseFloat(value);
         const p = this.params.find(x => x.id === id);
         const display = document.getElementById(`val-${id}`);
-        
-        const choiceParams = {
-            "calibrationProfile": { 0: "JUNO-6 (1982)", 1: "JUNO-60 (1982)", 2: "JUNO-106 (1984)", 3: "SUPER SIX (HYBRID)" },
-            "midiChannel": { 0: "OMNI", 1: "1", 2: "2", 3: "3", 4: "4", 5: "5", 6: "6", 7: "7", 8: "8", 9: "9", 10: "10", 11: "11", 12: "12", 13: "13", 14: "14", 15: "15", 16: "16" },
-            "numVoices": { 1: "1 (MONO)", 2: "2", 4: "4", 6: "6 (CLASSIC)", 8: "8", 12: "12", 16: "16 (MAX)" },
-            "benderRange": { 1: "1 SEMI", 2: "2 SEMIS", 3: "3 SEMIS", 4: "4 SEMIS", 7: "5th", 12: "OCTAVE" },
-            "midiFunction": { 0: "I (NOTES)", 1: "II (+PATCH)", 2: "III (+SYSEX)" },
-            "sustainPedalInvert": { 0: "NORMAL", 1: "INVERTED" },
-            "enableLogging": { 0: "OFF", 1: "ON" },
-            "skinType": { 0: "CLASSIC BLUE", 1: "JUNO-60 CLASSIC", 2: "JUNO-6 ANALOG", 3: "JUNO-106 CLASSIC", 4: "JUNO-106S DARK", 5: "TR-808 SEQUENCER", 6: "DEEPMIND AMBER", 7: "SPACE ECHO RE-201", 8: "ARP 2600 RETRO", 9: "JP-80X0 SUPERSÄW" },
-            "delayReverbType": { 0: "WAVEGUIDE (SPRING)", 1: "SCHROEDER (DARK)", 2: "SCHROEDER (HYBRID)" }
-        };
 
         if (p && display) {
-            if (choiceParams[id]) {
-                display.innerText = choiceParams[id][Math.round(val)] || val.toString();
+            if (SERVICE_CHOICE_LABELS[id]) {
+                display.innerText = SERVICE_CHOICE_LABELS[id][Math.round(val)] || val.toString();
             } else {
                 display.innerText = val.toFixed(2) + (p.unit || '');
             }
@@ -431,16 +428,8 @@ const ServiceMode = {
     },
 
     softUpdateModelsAndSkin(prevProfile, newProfile) {
-        // Map of model parameter defaults: J6=0, J60=0.5, J106=1
-        const profileModelDefaults = {
-            0: { "modelDCO": 0.0, "modelHPF": 0.0, "modelVCF": 0.0, "modelADSR": 0.0, "modelChorus": 0.0, "modelArp": 0.0, "modelPoly": 0.0, "modelPorta": 0.0, "modelUnison": 0.0 },
-            1: { "modelDCO": 0.5, "modelHPF": 0.5, "modelVCF": 0.5, "modelADSR": 0.5, "modelChorus": 0.5, "modelArp": 0.5, "modelPoly": 0.5, "modelPorta": 0.5, "modelUnison": 0.5 },
-            2: { "modelDCO": 1.0, "modelHPF": 1.0, "modelVCF": 1.0, "modelADSR": 1.0, "modelChorus": 1.0, "modelArp": 1.0, "modelPoly": 1.0, "modelPorta": 1.0, "modelUnison": 1.0 },
-            3: { "modelDCO": 1.0, "modelHPF": 1.0, "modelVCF": 1.0, "modelADSR": 1.0, "modelChorus": 1.0, "modelArp": 0.5, "modelPoly": 1.0, "modelPorta": 1.0, "modelUnison": 1.0 }
-        };
-
-        const prevDefaults = profileModelDefaults[prevProfile] || profileModelDefaults[2];
-        const newDefaults = profileModelDefaults[newProfile] || profileModelDefaults[2];
+        const prevDefaults = PROFILE_MODEL_DEFAULTS[prevProfile] || PROFILE_MODEL_DEFAULTS[2];
+        const newDefaults = PROFILE_MODEL_DEFAULTS[newProfile] || PROFILE_MODEL_DEFAULTS[2];
 
         // 1. Soft update of Routing Model parameters
         for (const [paramId, newVal] of Object.entries(newDefaults)) {
@@ -493,13 +482,7 @@ const ServiceMode = {
         await this.refreshParams();
         
         // Hard update all routing parameters in GUI
-        const profileModelDefaults = {
-            0: { "modelDCO": 0.0, "modelHPF": 0.0, "modelVCF": 0.0, "modelADSR": 0.0, "modelChorus": 0.0, "modelArp": 0.0, "modelPoly": 0.0, "modelPorta": 0.0, "modelUnison": 0.0 },
-            1: { "modelDCO": 0.5, "modelHPF": 0.5, "modelVCF": 0.5, "modelADSR": 0.5, "modelChorus": 0.5, "modelArp": 0.5, "modelPoly": 0.5, "modelPorta": 0.5, "modelUnison": 0.5 },
-            2: { "modelDCO": 1.0, "modelHPF": 1.0, "modelVCF": 1.0, "modelADSR": 1.0, "modelChorus": 1.0, "modelArp": 1.0, "modelPoly": 1.0, "modelPorta": 1.0, "modelUnison": 1.0 },
-            3: { "modelDCO": 1.0, "modelHPF": 1.0, "modelVCF": 1.0, "modelADSR": 1.0, "modelChorus": 1.0, "modelArp": 0.5, "modelPoly": 1.0, "modelPorta": 1.0, "modelUnison": 1.0 }
-        };
-        const newDefaults = profileModelDefaults[val];
+        const newDefaults = PROFILE_MODEL_DEFAULTS[val];
         for (const [paramId, newVal] of Object.entries(newDefaults)) {
             paramValuesCache[paramId] = newVal;
             juce.setParameter(paramId, newVal);
@@ -560,15 +543,7 @@ const ServiceMode = {
         // Update the display label if it's currently rendered
         const displayVal = document.getElementById(`val-${paramId}`);
         if (displayVal) {
-            const modelOptions = {
-                "modelPoly": { 0: "Juno-6 (Analog / Shockley)", 0.5: "Juno-60 (LFO / Shockley)", 1: "Juno-106 (uPD7811 / Boaris)" },
-                "modelDCO": { 0: "Juno-6 (Continuous DCO)", 0.5: "Juno-60 (Standard DCO)", 1: "Juno-106 (Quartz Clock)" },
-                "modelHPF": { 0: "Juno-6 (Continuous HPF)", 0.5: "Juno-60 (Discrete 4-Pos HPF)", 1: "Juno-106 (Active Bass Boost)" },
-                "modelVCF": { 0: "Juno-6 (IR3109 SoftClip)", 0.5: "Juno-60 (IR3109 Classic)", 1: "Juno-106 (80017A Emulation)" },
-                "modelADSR": { 0: "Juno-6 (Analog RC)", 0.5: "Juno-60 (RC Envelope)", 1: "Juno-106 (Digital Ticks)" },
-                "modelChorus": { 0: "Juno-6 (Classic BBD)", 0.5: "Juno-60 (MN3009 Wide)", 1: "Juno-106 (Hiss Emulation)" }
-            };
-            displayVal.innerText = modelOptions[paramId][val] || val.toString();
+            displayVal.innerText = CIRCUIT_MODEL_LABELS[paramId][val] || val.toString();
         }
 
         // Keep dropdown select element under Routing tab in sync
