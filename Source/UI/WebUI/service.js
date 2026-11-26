@@ -130,12 +130,9 @@ const ServiceMode = {
         try {
             await this.refreshParams();
         } catch (e) {
-            console.error("ServiceMode: Failed to load calibration params. Render continue.", e);
+            console.error("ServiceMode: refresh fallido, sigo con las voces", e);
         }
         this.renderVoices();
-        
-        // Render GENERAL tab dynamically if container exists
-        this.renderCategory("GENERAL", "general-params-list");
     },
 
     async refreshParams() {
@@ -150,8 +147,6 @@ const ServiceMode = {
                 paramValuesCache[p.id] = p.currentValue;
             });
             
-            this.renderParams();
-            
             // Apply skin theme on load
             const skinParam = this.params.find(p => p.id === 'skinType');
             if (skinParam) {
@@ -160,8 +155,13 @@ const ServiceMode = {
         } catch (e) {
             console.error("Failed to get calibration params:", e);
             this.params = [];
-            this.renderParams();
         }
+
+        // El panel tiene dos listas con parametros de calibracion. Refrescar
+        // solo `service-params-list` dejaba `general-params-list` con los
+        // valores previos al importar un perfil.
+        this.renderParams();
+        this.renderCategory("GENERAL", "general-params-list");
 
         // Las tablas personalizadas son estado nativo (`hasCustom*`), no texto:
         // se pide al abrir el panel para que el badge de las tablas no muestre
