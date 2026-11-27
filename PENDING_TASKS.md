@@ -11,7 +11,26 @@ Este documento detalla el estado actual del proyecto tras la sesión de refinami
     - **Display SysEx**: Ahora es multilínea y se actualiza en **tiempo real** al mover cualquier parámetro.
     - **Identidad**: Renombrado a "JUNiO 601" en cabecera y diálogos.
     - **LFO LED**: Implementado un LED táctico que parpadea al ritmo de la tasa de modulación.
-- **Git**: Todo el trabajo está commiteado y pusheado a la rama `main`.
+- **Git**: hay cambios locales y ficheros de test sin trackear; `HEAD` no incluye todo el trabajo de esta sesión.
+
+## Fixtures y banco J6 (Completado 18-nov-2026)
+
+Estas piezas ya no son tareas pendientes. El detalle de ejecución y los números viven en
+`Tests/baseline/README.md`; la matriz de sensibilidad, en `Tests/fixtures/J6_SENSITIVITY_MATRIX.md`.
+
+- [x] **Modo estricto de fixtures**: `JUNO_REQUIRE_FIXTURES=1` convierte en fallo cualquier skip
+  autorizado por `JUNO_ALLOW_MISSING_FIXTURES=1`; sigue cubierto, y lo que lo comprueba está
+  detallado en `roadmap.md` §18.16.2a.
+- [x] **Contrato literal del banco**: `Juno6PatchBenchTests::kContract` fija las 14 filas del
+  fixture (HPF, escalón, banda de fracción, sub, chorus, PWM/pulso) y no se deriva del CSV.
+- [x] **Validación del banco local**: `scripts/test_local_bank.py` cubre las cuatro puertas de
+  `JUNO6_PATCHES_PATH`; `Juno6LocalBank` lo ejecuta en CTest, con `SKIP` y salida 0 si falta el
+  volcado, y los tres escenarios cuando está (el cuarto caso, sin variable, es el `SKIP`).
+- [x] **Bandas de fracción del HPF**: diez valores de HPF, cuatro escalones y cuatro bandas de
+  cuarto (4/2/2/2 filas); `kContract` y `Juno6SensitivityTests` fijan la cobertura.
+- [x] **Cuatro patches PWM**: `J6P 11`–`J6P 14` ejercen los modos LFO/MAN/ENV, profundidades
+  0,45/0,30/0,60/0, pulso encendido en las cuatro y sierra en la primera; el contrato y la línea base
+  los comparan.
 
 ## Tareas Pendientes Detalladas
 
@@ -99,14 +118,11 @@ Este documento detalla el estado actual del proyecto tras la sesión de refinami
       - `CMakeLists.txt` actualizado con 4 nuevas fuentes en target `ABDSimpleJuno106`
       - Sin includes duplicados — cada archivo incluye solo `ABDSimpleJuno106AudioProcessor.h` + headers específicos
       - Build 0 errores, tests ALL CHECKS PASSED
-    - [x] **68 KB** — `Source/Synth/J106DACHzTable.h`: Migrado a binario.
-      - Nueva cabecera `Source/Synth/DacHzTable.h` con `getDacHzTable()` que:
-        1. Intenta cargar `kV4Hz.bin` (32 KB, raw doubles) desde el directorio del ejecutable.
-        2. Si falla, cae al `constexpr` original de `J106DACHzTable.h`.
-      - `scripts/generate_dac_bin.py` para regenerar el .bin desde la cabecera.
-      - `CalibrationSettings.cpp` actualizado para usar `getDacHzTable()`.
-      - CSV import/export intacto (usa `customDacTable` independientemente).
-      - Thread-safe (C++11 static init con lambda).
+    - [x] **68 KB** — `Source/Synth/J106DACHzTable.h`: tabla compilada, sin fichero en runtime.
+      - `Source/Synth/DacHzTable.h` expone `getDacHzTable()`, que devuelve directamente el `constexpr` de `J106DACHzTable.h` (sin `static` ni lambda: no hay nada que inicializar).
+      - Se retiró la carga de `kV4Hz.bin` junto con el `.bin` (32 KB, volcado del mismo array) y `scripts/generate_dac_bin.py`: se copiaba a `Release/` mientras el Standalone vive en `Release/Standalone/` y el VST3 dentro de su bundle, así que no lo leía ningún producto; y si se hubiera leído, el Standalone habría sonado con valores distintos de los plugins del mismo build.
+      - Para cambiar la tabla se edita `kr106::kV4Hz` y se recompila; para ajustar sin recompilar está el override de calibración (`CalibrationSettings::importDacTableCsv` → `customDacTable`), que tiene prioridad y se comporta igual en los tres modelos.
+      - `CalibrationSettings.cpp` usa `getDacHzTable()`. CSV import/export intacto.
 - [x] **Estandarizar includes**: Includes innecesarios/duplicados removidos de archivos divididos:
     - **`BridgeActions.cpp`**: Eliminados `BridgeImport.h`, `ServiceModeManager.h`, `JunoModelConfig.h` (no usados)
     - **`BridgeActions.h`**: Eliminado forward declaration de `JunoTapeDecoder` (no referenciado en signatures)
@@ -221,7 +237,7 @@ Este documento detalla el estado actual del proyecto tras la sesión de refinami
 - [x] **5 fixes de solapamiento** en `bridge-core.js` `updateModelVisibility()`:
     - **VCF**: Ocultar wrapper `.ctrl-group.center` cuando `vcf-polarity` está oculto (J-60, J-6).
     - **VCA**: Centrar LEVEL slider con `justifyContent: center` cuando `vca-mode` está oculto (J-60, J-6).
-    - **DCO separadores (J-6)**: Ocultar todos los `.separator` dentro de `#dco` cuando J-6 (LFO/PWM y SUB/NOISE ocultos).
+    - **DCO separadores (J-6)**: Ocultar todos los `.separator` dentro de `#dco` cuando J-6 (en aquel estado, LFO/PWM y SUB/NOISE ocultos; hoy visibles en el 6).
     - **Header grid (J-6)**: Cambiar grid de `230px 60px 1fr 400px` a `230px 60px 1fr` + LCD expandido al 100% cuando `sysex-zone` oculto.
     - **Engine row 2**: Quitar `border-right` de `#env` cuando CHORUS oculto (env es el último elemento visible).
 
@@ -276,5 +292,63 @@ Este documento detalla el estado actual del proyecto tras la sesión de refinami
 - [ ] **Generar audio de referencia del engine** — PENDIENTE: el engine WAV existente (A11 "Brass Set 1") no coincide con ninguna referencia SynthMania (A01-A10). Se necesita grabar el engine tocando un preset que SÍ tenga referencia (ej. A12 Brass Swell → SynthMania #2 Brass Swell).
 - [ ] **Ejecutar comparación cualitativa real** — PENDIENTE: requiere engine WAV + referencia matching
 
+### 22. Carrera entre import CSV y lecturas del hilo de audio (Cerrada 25-nov-2026)
+
+**Cerrada por diseño: no reabrir sin evidencia nueva.** El import de una tabla de calibración
+(DAC, VCA, LFO speed, LFO ramp, sub level) publica la tabla entera bajo un *seqlock* por tabla, y
+los getters que llama el hilo de audio nunca ven media tabla nueva mezclada con media vieja.
+
+- **Mecanismo**: `TableSequence` (un ticket `std::atomic<unsigned>` por tabla) en
+  `Source/Core/CalibrationSettings.h`; `publishTable`/`publishActive` escriben valores y flag dentro
+  del ticket impar y `readPublished` lee entre las dos marcas, con 1024 reintentos y caída al valor
+  de fábrica si el escritor queda desalojado a mitad de la copia. Escribe solo el hilo de mensajes
+  (`importIndexedCsvTable`, `applyStagedTables`, `load()` en `Source/Core/CalibrationSettings.cpp`).
+- **Pruebas**: `CalibrationTablesTests.cpp`, caso
+  `v6: un lector concurrente nunca ve la DAC a medio importar` (lector en un `std::thread` alternando
+  6 imports; exige 0 valores fuera de las dos tablas, que el lector vea ambas publicaciones, tasa de
+  caídas al fallback ≤ 1/100 000 lecturas y que fuera de los imports la lectura devuelva exactamente
+  el valor importado). Los 12 casos que recorren `csvTables()` cubren la atomicidad de import por  tabla, y el caso `v6: si no se puede guardar, el import se deshace y dice save_failed` cubre la
+  republicación de la tabla anterior.
+- **Limitación conocida**: los flags `hasCustomDacTable`, `hasCustomVcaTable`,
+  `hasCustomLfoSpeedTable`, `hasCustomLfoRampTable` y `hasCustomSubLevelTable` siguen siendo `bool`
+  simples, y las tablas `custom*Table` son miembros públicos. El seqlock hace atómico el par
+  (valores, flag) **solo** para los lectores que pasan por `readPublished`; exportar o leer los
+  miembros directamente (`exportDacTableCsv` y compañía, o una prueba) puede observar un estado
+  intermedio. Convertirlos en `std::atomic` no resolvería la atomicidad del par: si algún día se
+  necesita leerlos sin el seqlock, hay que exponer un getter que use `readPublished`.
+
 ---
 **Nota:** Para generar engine WAV, abrir la app standalone, cargar preset A12 (Brass Swell) o el preset que tenga matching con SynMania, activar REC en el menú, tocar notas C3-E3-G3 durante ~3s c/u, detener grabación y guardar en `ref_audio/engine/`.
+
+### 23. Cableado de clearCustom*Table y badge de estado (Nota para futuros desarrolladores)
+- **WebUI wiring**: `ui-modals.js` llama a `clearCustomTable(key)` que invoca `juce.serviceAction({ action: info.clearAction })`. Cinco botones en el modal de calibración limpian sus tablas personalizadas (DAC Hz, VCA gain, LFO speed, LFO ramp, sub-osc level).
+- **Estado real**: el badge de estado (`setCustomTableBadge(key, active)`) recibe `hasCustom*` desde el bridge via `on*TableImport` / `onCustomTableCleared`. Estos son `bool` simples **sin seqlock** — leer los miembros `custom*Table` directamente puede observar un estado intermedio si se hacen fuera del seqlock.- **Backend WASM**: `serviceAction` en `wasm-backend.js` es un no-op (`() => {}`), por lo que en modo standalone WASM estas acciones no tienen efecto y los badges permanecerán en "Tabla de Fábrica".- **Ficheros involucrados**: `Source/UI/WebUI/ui-modals.js` (handlers + badges), `Source/UI/WebUI/bridge-core.js` (listenEvent + window.juceBackend), `Source/UI/WebUI/wasm-backend.js` (no-ops), `Source/Core/CalibrationSettings.cpp/h` (implementaciones reales), `Source/UI/WebUI/PLANNED_CLEAR_TABLE_ACTIONS.md` (documentación detallada anterior).- **Siguiente paso**: Si se necesita compatibilidad total en WASM, considerar implementar una capa de mock que simule el comportamiento de las tablas personalizadas o ocultar el modal de tablas en builds standalone WASM.
+
+### 22. Carrera entre import CSV y lecturas del hilo de audio (Cerrada 25-nov-2026)
+
+**Cerrada por diseño: no reabrir sin evidencia nueva.** El import de una tabla de calibración
+(DAC, VCA, LFO speed, LFO ramp, sub level) publica la tabla entera bajo un *seqlock* por tabla, y
+los getters que llama el hilo de audio nunca ven media tabla nueva mezclada con media vieja.
+
+- **Mecanismo**: `TableSequence` (un ticket `std::atomic<unsigned>` por tabla) en
+  `Source/Core/CalibrationSettings.h`; `publishTable`/`publishActive` escriben valores y flag dentro
+  del ticket impar y `readPublished` lee entre las dos marcas, con 1024 reintentos y caída al valor
+  de fábrica si el escritor queda desalojado a mitad de la copia. Escribe solo el hilo de mensajes
+  (`importIndexedCsvTable`, `applyStagedTables`, `load()` en `Source/Core/CalibrationSettings.cpp`).
+- **Pruebas**: `CalibrationTablesTests.cpp`, caso
+  `v6: un lector concurrente nunca ve la DAC a medio importar` (lector en un `std::thread` alternando
+  6 imports; exige 0 valores fuera de las dos tablas, que el lector vea ambas publicaciones, tasa de
+  caídas al fallback ≤ 1/100 000 lecturas y que fuera de los imports la lectura devuelva exactamente
+  el valor importado). Los 12 casos que recorren `csvTables()` cubren la atomicidad de import por  tabla, y el caso `v6: si no se puede guardar, el import se deshace y dice save_failed` cubre la
+  republicación de la tabla anterior.
+- **Limitación conocida**: los flags `hasCustomDacTable`, `hasCustomVcaTable`,
+  `hasCustomLfoSpeedTable`, `hasCustomLfoRampTable` y `hasCustomSubLevelTable` siguen siendo `bool`
+  simples, y las tablas `custom*Table` son miembros públicos. El seqlock hace atómico el par
+  (valores, flag) **solo** para los lectores que pasan por `readPublished`; exportar o leer los
+  miembros directamente (`exportDacTableCsv` y compañía, o una prueba) puede observar un estado
+  intermedio. Convertirlos en `std::atomic` no resolvería la atomicidad del par: si algún día se
+  necesita leerlos sin el seqlock, hay que exponer un getter que use `readPublished`.
+
+---
+**Nota:** Para generar engine WAV, abrir la app standalone, cargar preset A12 (Brass Swell) o el preset que tenga matching con SynMania, activar REC en el menú, tocar notas C3-E3-G3 durante ~3s c/u, detener grabación y guardar en `ref_audio/engine/`.
+

@@ -73,6 +73,10 @@ The ABD JUNiO Super SIX includes a complete **FSK (Frequency Shift Keying)** tap
 | **Patch size** | 18 bytes data + 1 byte checksum | 18 bytes data + 1 byte checksum |
 | **Switch byte mapping** | Chorus I/II bits | Sub Osc, PWM, dedicated HPF bits |
 
+El mapeo completo de los campos del panel del 60 —las 27 columnas, sus letras (`N/D/U`, `L/M/E`,
+`N/I`, `E/G`, `A/M`) y su conversión a parámetros— está en `INFORME_AUDITORIA_J60_J6.md` §11.4.
+Esta tabla solo compara el transporte de cinta.
+
 ### Decoding Pipeline Architecture
 
 The full decoding pipeline consists of 6 stages, implemented in `Source/Core/JunoTapeDecoder.h`:
@@ -201,6 +205,10 @@ Bytes → JunoFormatConverter → Preset (ValueTree)
 - **SW1**: Range, Saw, Pulse, Sub Osc, PWM (vs Chorus I/II in Juno-106)
 - **SW2**: VCA Mode, VCF Polarity, HPF (shared structure, different bit positions)
 
+Esta lista solo cubre los bytes de interruptores del convertidor. El mapeo campo a campo del banco
+del 60 (27 columnas → 26 parámetros, con las letras de panel y los campos sin equivalente) está en
+`INFORME_AUDITORIA_J60_J6.md` §11.4.
+
 The converter auto-selects the correct mapping based on the detected baud rate.
 
 ### Python Analysis Tools
@@ -293,6 +301,197 @@ build_and_test.bat --help         → Show usage
 **Total:** **71 checks** en pipeline CI/CD
 
 **Requisito:** Variable de entorno `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222 --remote-allow-origins=*` para habilitar CDP en el WebView2.
+
+---
+
+### Verificación completa: plugins + tests de los tres modelos
+
+`verify_all_models.bat` comprueba los tres modelos: por cada uno reutiliza su
+build dir (`build_j106`, `build_j60`, `build_j6`) —no los borra, así que la
+verificación es incremental—, compila en Release `ABDSimpleJuno106_Standalone`,
+`ABDSimpleJuno106_VST3`, `JunoUnitTests` y `ABDShared_SynthCore_Tests` (activa
+`ABDSHARED_BUILD_SYNTHCORE_TESTS=ON` en los tres modelos para que no se pueda
+omitir), y lanza las suites desde la raíz del proyecto para que encuentren las
+líneas base: `JunoUnitTests` en cada modelo y `ABDShared_SynthCore_Tests` una
+sola vez por pasada, con el build del primer modelo. El núcleo compartido de
+ABDShared no depende de `JUNO_TARGET_MODEL`, así que repetirla en los otros dos
+medía exactamente lo mismo.
+
+```batch
+verify_all_models.bat
+```
+
+Devuelve código distinto de cero si falla cualquier build o cualquier suite. La
+pasada activa `JUNO_REQUIRE_FIXTURES=1`, así que un checkout sin
+`Tests/fixtures` tampoco puede salir verde: el skip autorizado se convierte en
+fallo. La salida de `JunoUnitTests` termina con un bloque de cobertura que separa las
+filas medidas de las que dependen de fixtures locales (no versionados); el
+detalle por banco está en `Tests/baseline/README.md`, «Qué se puede reproducir
+en un clon limpio». Esa tabla declara cada artefacto `repo` o `local`, y la
+suite falla si un `repo` no está trackeado en git (no basta con que exista).
+Cada línea base tiene además su entrada en `Tests/baseline/baseline_manifest.json`
+(fixture con SHA-256, escenarios, filas y configuración de generación), y la
+suite falla si el CSV no coincide con ella.
+
+Si un build dir queda en un estado raro, `build_test_all_models.bat` compila los
+tres modelos en directorios limpios (`build_test_m1..3`), delegando configure,
+build y run en `run_j106_tests.bat`; no reutiliza `build_j106` ni compila
+plugins ni la suite de SynthCore.
+`build_test_j106.bat` es un alias de `run_j106_tests.bat`, que reutiliza
+`build_j106`. Ninguno sustituye a `verify_all_models.bat`: esa es incremental
+sobre los build dirs reales y añade los plugins y las dos suites, así que es la
+que vale como verificación de referencia.
+
+### Suite standalone de SynthCore
+
+El target `ABDShared_SynthCore_Tests` está desactivado por defecto en ABDShared.
+`build_tests.bat` lo activa con `ABDSHARED_BUILD_SYNTHCORE_TESTS=ON`, compila
+`JunoUnitTests` + `ABDShared_SynthCore_Tests` en `build_supersix` (modelo Super
+Six, `JUNO_TARGET_MODEL=0`) y ejecuta las dos suites; termina con código distinto
+de cero si falla cualquiera de ellas. Los tres modelos J-106/J-60/J-6 son otro
+flujo (`verify_all_models.bat`), que no compila esta suite.
+
+Con el repositorio canónico (`../ABDShared/Code`, el que usa este CMake) el
+ejecutable queda en `build_supersix\ABDShared_build\Release\`. Si quieres
+compilarla desde el hermano, sin arrastrar el plugin:
+
+```batch
+cmake -S ../ABDShared/Code -B build_shared_tests -DABDSHARED_BUILD_SYNTHCORE_TESTS=ON
+cmake --build build_shared_tests --config Release --target ABDShared_SynthCore_Tests
+.\build_shared_tests\Release\ABDShared_SynthCore_Tests.exe
+```
+
+### Camino canónico para `JunoUnitTests`
+
+`run_j106_tests.bat` es el camino canónico para el trabajo diario: configura
+`build_j106` para `JUNO_TARGET_MODEL=1` si falta la caché o es de otro modelo,
+compila en Release el target `JunoUnitTests` y solo si el build termina bien lo
+ejecuta desde la raíz del repositorio (así resuelve las fixtures y líneas base
+de `Tests/`). Si el build falla, no lanza la suite y devuelve error. Acepta
+`--only` y reenvía cualquier otro argumento al ejecutable:
+
+```batch
+run_j106_tests.bat
+run_j106_tests.bat --only="Calibration profile migration"
+run_j106_tests.bat --only ADSR
+```
+
+`build_test_j106.bat` se conserva como alias y delega en este script; no
+mantiene un `build_test_j106` propio. `build_test_model.bat` y
+`build_test_all_models.bat` delegan todos los modelos en el runner, cada uno en
+su directorio limpio `build_test_mN` (incluido el modelo 1, que ya no reutiliza
+`build_j106`). El binario queda en
+`build_test_mN\JunoUnitTests_artefacts\Release\JunoUnitTests.exe`, pero no hace
+falta invocarlo a mano.
+
+`run_supersix_tests.bat` reutiliza ese mismo runner fijando `build_supersix` y
+el modelo 0 (las variables internas `JUNO_RUN_BUILD_DIR` / `JUNO_RUN_MODEL`, no
+argumentos de la suite: `cmd` parte los tokens por `=`). `build_tests.bat`
+sigue siendo el flujo que además compila y ejecuta
+`ABDShared_SynthCore_Tests`.
+
+**Aviso:** `build_supersix` (modelo Super Six, `JUNO_TARGET_MODEL=0`) es otro
+build dir y **puede quedar obsoleto** aunque `build_j106` esté recién compilado;
+no sirve como sustituto sin reconstruirlo. Por eso existe
+`run_supersix_tests.bat`, que usa el mismo camino que el runner canónico
+(configura si hace falta, compila en Release y solo entonces ejecuta):
+
+```batch
+run_supersix_tests.bat
+run_supersix_tests.bat --only=ADSR
+```
+
+Un `JunoUnitTests.exe` de `build_supersix` lanzado a mano solo es fiable si su
+sello dice que es posterior a las fuentes compiladas de `Source/` (los
+`.js`/`.css`/`.html` de `Source/UI/WebUI` no cuentan: no se compilan en este
+ejecutable, los embebe el target del plugin); si está atrasado, la suite avisa al
+arrancar (`AVISO: BINARIO OBSOLETO`) y con `JUNO_REQUIRE_FRESH=1` ni siquiera
+ejecuta. `verify_all_models.bat` reutiliza `build_j106`, `build_j60` y
+`build_j6` (no `build_supersix`) y es la pasada de referencia para los tres
+modelos.
+
+### Auditoría de build dirs obsoletos
+
+`python scripts/check_build_freshness.py` recorre `build`, `build-ci`,
+`build_j6`, `build_verify`, `build_supersix` y `build_j106` y lista los
+`.exe`/`.dll` anteriores al fichero más reciente de `Source/`. Es de solo
+lectura: no borra ni recompila nada. Devuelve 0 si todos los binarios son
+posteriores a la referencia, 1 si queda alguno obsoleto y 2 si falta `Source/`
+(no hay fecha contra la que comparar). Los build dirs que no existen se saltan
+con `[SKIP]`. `check_stale_builds.bat` es un alias que solo reenvía los
+argumentos al script.
+
+```batch
+python scripts/check_build_freshness.py
+python scripts/check_build_freshness.py --source-dir Tests/fixtures
+python scripts/check_build_freshness.py --build-dirs build_j106 build_supersix
+check_stale_builds.bat
+```
+
+`verify_all_models.bat --check-stale` lo ejecuta al final de la pasada; sin el
+flag no se ejecuta. Con el flag, si hay binarios obsoletos la pasada termina en
+error (`[STALE]`) aunque los builds y las suites hayan ido bien, porque el
+resumen distingue «falló la verificación» de «quedan artefactos rancios», por
+ejemplo en `build_supersix`, que `verify_all_models.bat` no reconstruye.
+
+### Iterar sobre una sola familia: `--only=`
+
+Las dos suites aceptan `--only=<subcadena>`: se ejecutan solo las pruebas cuyo
+nombre contiene ese texto (sin distinguir mayúsculas), así que tocar una familia
+concreta no obliga a esperar la suite completa. Sin el argumento se ejecuta todo,
+exactamente igual que antes (y así lo llaman `ctest` y los `.bat`).
+
+```batch
+run_j106_tests.bat --only=ADSR
+.\build_supersix\ABDShared_build\Release\ABDShared_SynthCore_Tests.exe --only=EnvelopeAnalog
+```
+
+En `ABDShared_SynthCore_Tests` el nombre comparado es el de la función de prueba
+(`testEnvelopeAnalogCurves`, `testEnvelopeAnalogPhases`); en `JunoUnitTests` es el
+nombre registrado de la **clase** de pruebas (el `juce::UnitTest`, lo que devuelve
+`getName()`), no el de cada `beginTest` de dentro. Los `beginTest` son casos de
+esa clase y se ejecutan todos juntos: filtrar por el texto visible de uno de
+ellos no casa con ninguna clase registrada y devuelve 2 sin ejecutar nada.
+
+```batch
+run_j106_tests.bat --only="Calibration profile migration"
+run_j106_tests.bat --only="Cargar un perfil v2 migra"
+```
+
+El primero es el nombre de clase de `CalibrationMigrationTests` y ejecuta la clase
+entera (1 de 66, con sus 15 `beginTest`, entre ellos «Cargar un perfil v2 migra
+por modelo y lo deja guardado en v3»). El segundo es el nombre visible de ese
+`beginTest`: no coincide con ninguna clase, imprime `--- --only=... no coincide
+con ninguna de las 66 pruebas ---` y sale con 2 sin lanzar una sola aserción.
+También vale `--only <subcadena>`. Un filtro que no casa con nada devuelve 2:
+cero checks no es una suite que pase. El bloque de cobertura de `JunoUnitTests`
+solo se imprime en la tirada completa, porque en una filtrada el registro solo
+tiene lo que ha tocado el filtro.
+
+#### `--only=` con espacios desde Git Bash
+
+En `cmd.exe` el ejemplo de arriba funciona tal cual, porque `cmd` conserva las
+comillas y el runner las reenvía al ejecutable:
+
+```batch
+run_j106_tests.bat --only="Calibration profile migration"
+```
+
+En Git Bash, en cambio, pegar esa línea puede perder las comillas internas al
+pasar por `cmd`: el ejecutable recibe `--only=Calibration` seguido de `profile`
+y `migration` como argumentos sueltos, imprime `Argumento no reconocido:
+profile` y devuelve 2 sin ejecutar ninguna prueba. Para que no dependa de cómo
+el shell cite el argumento, separa la opción del nombre y usa comillas simples
+en bash:
+
+```bash
+./run_j106_tests.bat --only 'Calibration profile migration'
+```
+
+También valen `--only=Calibration\ profile\ migration` y citar el token entero
+como `"--only=Calibration profile migration"`. Si el nombre no tiene espacios
+(`--only=ADSR`) no hay diferencia entre `cmd` y bash. Lo mismo se aplica a
+`run_supersix_tests.bat`.
 
 ---
 

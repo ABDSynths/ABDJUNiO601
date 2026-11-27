@@ -440,6 +440,9 @@ En lugar de depender de formatos binarios cerrados o XML pesados, KR-106 gestion
 * **Codificación de Valores:** Los valores continuos (como la frecuencia de corte o niveles) se guardan como texto decimal (ej. `0.543210`). Sin embargo, los valores enteros discretos (como modos, interruptores o cuantizaciones MIDI exactas de 127 pasos) se guardan entre corchetes, por ejemplo `[127]` o `[1]`, lo que permite al motor distinguir entre floats normalizados (0-1) y posiciones físicas exactas.
 * **Integración en nuestro proyecto:** Podremos incluir un importador/exportador a CSV compatible con KR-106 parseando la primera línea de texto para emparejar la columna con nuestro ID de parámetro en `ABDJUNiO601`, e ignorando aquellos campos que correspondan a funciones del Juno-60.
 
+Este CSV es el de KR-106 (44 campos), no el banco del 60. La correspondencia de los 27 campos del
+banco del 60, con sus letras de panel, está en `INFORME_AUDITORIA_J60_J6.md` §11.4.
+
 ### B. Bancos de Fábrica (KR106_Presets_JUCE.h)
 KR-106 incorpora **256 presets integrados en código duro (hardcoded)**, repartidos en dos bancos, que son conversiones directas de la memoria original del hardware:
 * **Banco A (128 patches):** Volcados de cinta de casete decodificados del **Roland Juno-60** (convertidos de su formato bruto de 8 bits a la resolución de 7 bits). Contiene los famosos "A11 Strings 1", "A31 Bass 1", etc.
@@ -913,7 +916,7 @@ Ambos sintetizadores codifican datos digitales en audio analógico mediante modu
 
 ### B. Diferencia en la Estructura Lógica de Datos y Mapeo
 * **Juno-106:** Cada bloque de patch se codifica en **18 bytes** de datos de parámetros y **1 byte** de suma de comprobación (checksum & 0x7F), totalizando 19 bytes por patch.
-* **Juno-60:** El formato de almacenamiento de parámetros (tipo DCB) posee una estructura distinta de bytes y parámetros (p. ej., control continuo de HPF, interruptor sub-oscilador dedicado, ausencia de algunos parámetros del 106). No se pueden mapear directamente byte a byte sin una capa de traducción/conversión a nuestro motor híbrido.
+* **Juno-60:** El formato de almacenamiento de parámetros (tipo DCB) posee una estructura distinta de bytes y parámetros (p. ej., control continuo de HPF, interruptor sub-oscilador dedicado, ausencia de algunos parámetros del 106). No se pueden mapear directamente byte a byte sin una capa de traducción/conversión a nuestro motor híbrido. El mapeo decidido para el fixture del 60 (27 columnas → 26 parámetros, con sus letras de panel) está en `INFORME_AUDITORIA_J60_J6.md` §11.4; esta sección solo describe el formato de cinta.
 
 ### C. Auto-detección de Formato vs. Entrada del Usuario
 Debido a la gran diferencia en el baud rate y el tono piloto inicial de las cintas, el cargador de audio puede detectar automáticamente el formato leyendo la frecuencia dominante del preámbulo (Leader Tone) del archivo WAV:

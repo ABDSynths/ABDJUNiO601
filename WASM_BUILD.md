@@ -98,7 +98,7 @@ All functions are `extern "C" EMSCRIPTEN_KEEPALIVE`. They are accessible via `Mo
 | Function | Signature | Description |
 |---|---|---|
 | `wasm_init_engine` | `(sampleRate: float, blockSize: int, model: int) → void` | Initialize engine. Call once. `model`: 0=SuperSix, 1=J106, 2=J60, 3=J6 |
-| `wasm_process_audio` | `(output: pointer, numSamples: int, lfoTrig: int) → void` | Render one block. Output is interleaved float stereo (`[L,R,L,R,…]`). |
+| `wasm_process_audio` | `(output: pointer, numSamples: int, lfoTrig: int) → void` | Render one block. Output is interleaved float stereo (`[L,R,L,R,…]`). `lfoTrig` is the momentary button on the 106 and the sustained AUTO/MAN switch on the 6/60. |
 | `wasm_set_parameter` | `(key: string, value: float) → void` | Set a parameter by name (e.g. `"vcfFreq"`). Values are 0..1. |
 | `wasm_get_parameter` | `(key: string) → float` | Get current raw parameter value. |
 | `wasm_note_on` | `(channel: int, midiNote: int, velocity: float) → void` | Trigger note-on. |

@@ -157,6 +157,12 @@ Para la refactorización y extracción del DSP de referencia, se han mapeado las
 * Los presets del Juno-60 tienen una distribución de parámetros diferente debido a la ausencia de ciertos controles del 106 (como portamento) y la presencia del arpegiador.
 
 ### Conversión de Parámetros
+
+> El mapeo que ya está decidido y probado es otro: los 56 parches del 60 se usan como **fixture de
+> render**, no como presets, y sus 27 columnas → `SynthParams` están en
+> `INFORME_AUDITORIA_J60_J6.md` §11.4. Lo de abajo es el plan de un convertidor de presets 106↔60,
+> no el fixture.
+
 El motor común incluirá un convertidor de presets bidireccional:
 * **Mapeo de VCF HPF:** 
   * Al pasar de Juno-106 a Juno-60, la posición `0` (Bass Boost del 106) se convertirá a la posición `0` del 60 (FLAT), pero activará un modificador de calibración interno para añadir el realce si se corre en modo híbrido. Las posiciones de corte (236Hz y 754Hz) se re-mapearán a los valores más cercanos del Juno-60 (269Hz y 571Hz) para preservar la brillantez relativa del parche.
