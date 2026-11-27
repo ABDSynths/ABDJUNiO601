@@ -10,7 +10,7 @@ struct TestProgram
     bool sawOn         = false;
     bool pulseOn       = false;
     float pwm          = 0.0f;
-    int pwmMode        = 0; // 0 = LFO, 1 = MAN, 2 = ENV
+    int pwmMode        = 1; // 0 = LFO, 1 = MAN, 2 = ENV
     float subOsc       = 0.0f;
     float noise        = 0.0f;
     int hpfFreq        = 1;    // Off/Flat
@@ -45,11 +45,12 @@ static inline TestProgram getTestProgram(int index)
         case 1: // 2: DCO SQUARE (PWM Adj)
             p.pulseOn = true;
             p.pwm     = 0.5f;
+            p.pwmMode = 1; // MAN: ancho ajustable
             break;
         case 2: // 3: PWM LFO (LFO depth)
             p.pulseOn = true;
             p.pwm     = 0.5f;
-            p.pwmMode = 1;
+            p.pwmMode = 0; // LFO
             p.lfoRate = 0.5f;
             break;
         case 3: // 4: SUB OSC (Sub Level)

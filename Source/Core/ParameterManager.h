@@ -171,7 +171,6 @@ public:
             p.vcfResoComp         = calibration->getValue("vcfResoComp");
             p.vcfSaturation       = calibration->getValue("vcfSaturation");
             p.vcfResPolK          = calibration->getValue("vcfResPolK");
-            p.vcfFbScale          = calibration->getValue("vcfFbScale");
             p.vcfWidth            = calibration->getValue("vcfWidth");
             p.hpfFreq1            = calibration->getValue("hpfFreq1");
             p.hpfFreq2            = calibration->getValue("hpfFreq2");
@@ -193,6 +192,11 @@ public:
             p.lfoMinRate          = calibration->getValue("lfoMinRate");
             p.lfoDelayMax         = calibration->getValue("lfoDelayMax");
             p.lfoResolution       = calibration->getValue("lfoResolution");
+            p.lfoTempoSync        = calibration->getValue("lfoTempoSync");
+            p.lfoSyncDivision     = calibration->getValue("lfoSyncDivision");
+            p.lfoKeySyncMode      = calibration->getValue("lfoKeySyncMode");
+            p.lfoWaveform         = calibration->getValue("lfoWaveform");
+            p.lfoBipolar          = calibration->getValue("lfoBipolar");
 
             p.noiseFloorMul       = calibration->getValue("noiseFloorMul");
             p.mainsRippleMul      = calibration->getValue("mainsRippleMul");

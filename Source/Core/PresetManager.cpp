@@ -9,6 +9,7 @@
 #include "JunoProtocol.h"
 #include "JunoTapeDecoder.h"
 #include "JunoTapeEncoder.h"
+#include "PwmModelRules.h"
 #include <cmath>
 #include <fstream>
 
@@ -70,8 +71,8 @@ juce::ValueTree PresetManager::bytesToState(const uint8_t* data, int size) const
     defaultParams.dcoRange = 1; // 8'
     defaultParams.sawOn    = true;
     defaultParams.pulseOn  = false;
-    defaultParams.pwmMode  = 0; // LFO
-    defaultParams.vcaMode  = 0; // ENV (critical to prevent infinite sustain)
+    defaultParams.pwmMode  = PwmModelRules::kDefaultMode; // LFO
+    defaultParams.vcaMode  = 0;                           // ENV (critical to prevent infinite sustain)
     defaultParams.hpfFreq  = 0;
 
     safeData[16] = JunoProtocol::encodeSW1(defaultParams);

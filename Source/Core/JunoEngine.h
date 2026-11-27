@@ -49,7 +49,12 @@ public:
     void reset();
     void panic();
 
-    void process(SynthParams& params, juce::AudioBuffer<float>& buffer, int numSamples, bool lfoTrig);
+    // `lfoTriggerPulse` es un pulso momentaneo (boton del 106, o una tecla nueva
+    // en MAN); `lfoMode` es el estado sostenido AUTO/MAN del 6/60. Van separados
+    // porque el switch no es un pulsador: el processor entrega uno u otro segun
+    // el modelo.
+    void process(SynthParams& params, juce::AudioBuffer<float>& buffer, int numSamples,
+                 bool lfoTriggerPulse, abd::synth::LfoTriggerMode lfoMode);
 
     void noteOn(int channel, int midiNote, float velocity);
     void noteOff(int channel, int midiNote, float velocity);
@@ -69,6 +74,11 @@ public:
     float getChorusLfoPhase(int mode) const;
     bool isAnyNoteHeld() const;
 
+    // Solo lectura para tests: fade RC del delay del LFO analogico (6/60).
+    float getMasterLfoDelayEnvelope() const { return masterLFO.getAnalogDelayFade(); }
+    // Solo lectura para tests: fase del LFO analogico (0..1).
+    float getMasterLfoPhase() const { return (float)masterLFO.getAnalogPhase(); }
+
     void setTapeEchoCalibration(const TapeEchoCal& cal);
     void setLfoCalibration(CalibrationSettings* cal);
     // [FIX] La calibracion tambien debe llegar al VCF/VCA/DCO de cada voz:
@@ -84,7 +94,9 @@ public:
 
 private:
     void updateThermalDrift(SynthParams& params);
-    void renderAudio(SynthParams& params, juce::AudioBuffer<float>& buffer, int numSamples, bool lfoTrig);
+    void renderAudio(SynthParams& params, juce::AudioBuffer<float>& buffer, int numSamples,
+                     bool lfoTriggerPulse, abd::synth::LfoTriggerMode lfoMode);
+    void startVoice(int channel, int midiNote, float velocity);
     void applyChorus(const SynthParams& params, juce::AudioBuffer<float>& buffer, int numSamples);
     void processMasterEffects(SynthParams& params, juce::AudioBuffer<float>& buffer, int numSamples);
     void applyTapeEcho(SynthParams& params, juce::AudioBuffer<float>& buffer, int numSamples);
@@ -109,14 +121,15 @@ private:
     juce::Random chorusNoiseGen;
     juce::Random masterNoiseGen;
 
-    float chorusLfoPhaseI     = 0.0f;
-    float chorusLfoPhaseII    = 0.0f;
-    int powerOnDelaySamples   = 0;
-    bool wasAnyNoteHeld       = false;
-    float globalDriftAudible  = 0.0f;
-    int thermalCounter        = 0;
-    float thermalTarget       = 0.0f;
-    double lfoTimeAccumulator = 0.0;
+    float chorusLfoPhaseI          = 0.0f;
+    float chorusLfoPhaseII         = 0.0f;
+    int powerOnDelaySamples        = 0;
+    bool wasAnyNoteHeld            = false;
+    bool noteStartedSinceLastBlock = false;
+    float globalDriftAudible       = 0.0f;
+    int thermalCounter             = 0;
+    float thermalTarget            = 0.0f;
+    double lfoTimeAccumulator      = 0.0;
 
     double sampleRate    = 44100.0;
     int targetModel      = JUNO_TARGET_MODEL;

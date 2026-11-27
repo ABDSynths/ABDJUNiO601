@@ -121,7 +121,7 @@ SynthParams ABDSimpleJuno106AudioProcessor::getMirrorParameters()
     p.vcaCrosstalk         = calibrationSettings->getValueForModel("vcaCrosstalk", p.modelPoly);
     p.masterNoise          = calibrationSettings->getValue("masterNoise");
     p.stereoBleed          = calibrationSettings->getValue("stereoBleed");
-    p.staggeredUpdateMaxMs = calibrationSettings->getValue("staggeredUpdateMaxMs");
+    p.staggeredUpdateMaxMs = calibrationSettings->getValueForModel("staggeredUpdateMaxMs", p.modelPoly);
 
     // Load Voice Variables
     p.voiceVariance     = calibrationSettings->getValueForModel("voiceVariance", p.modelPoly);
@@ -204,10 +204,20 @@ SynthParams ABDSimpleJuno106AudioProcessor::getMirrorParameters()
         p.chorusMode = 0;
 
     // [Build 25] LFO Calibration
-    p.lfoMaxRate    = calibrationSettings->getValue("lfoMaxRate");
-    p.lfoMinRate    = calibrationSettings->getValue("lfoMinRate");
+    p.lfoMaxRate = calibrationSettings->getValue("lfoMaxRate");
+    p.lfoMinRate = calibrationSettings->getValue("lfoMinRate");
+    // Global, no por modelo: el 6/60 aplica su ley RC en JunoLfoProfile.
+    // Este valor es el recorrido que JunoEngine pasa a setDelayMax; no es el
+    // ajuste del manual, y cambiarlo sin esa conversion acortaria el delay.
     p.lfoDelayMax   = calibrationSettings->getValue("lfoDelayMax");
     p.lfoResolution = calibrationSettings->getValue("lfoResolution");
+
+    // [Sprint 12] Extended LFO Parameters
+    p.lfoTempoSync    = calibrationSettings->getValue("lfoTempoSync");
+    p.lfoSyncDivision = calibrationSettings->getValue("lfoSyncDivision");
+    p.lfoKeySyncMode  = calibrationSettings->getValue("lfoKeySyncMode");
+    p.lfoWaveform     = calibrationSettings->getValue("lfoWaveform");
+    p.lfoBipolar      = calibrationSettings->getValue("lfoBipolar");
 
     // New DCO Mix Levels and Switch Ramp ms
     p.sawMixAmp          = calibrationSettings->getValueForModel("sawMixAmp", p.modelDCO);
@@ -289,7 +299,7 @@ void ABDSimpleJuno106AudioProcessor::applyPerformanceModulations(SynthParams& p)
 
     // 2. Profundidad LFO -> DCO por modelo (ABDShared, JunoDcoLfoDepth.h).
     //    - 106: taper del pot (k = Rpot/Rshunt) escalado a +/-4 st de la ficha.
-    //    - 6/60: tabla medida sobre hardware, que ya viene en semitonos.
+    //    - 6: tabla medida sobre hardware; el 60 la comparte, pendiente de medida propia.
     //    Lo calcula JunoEngine::renderAudio, no este fichero: los renders
     //    offline no pasan por aqui y se quedarian con el default.
 }
@@ -327,14 +337,15 @@ void ABDSimpleJuno106AudioProcessor::applyPresetState(const juce::ValueTree& vt)
             "adsrSlewMs", "adsrAttackFactor", "adsrMcuRate", "adsrDacSteps", "adsrOvershoot",
             "chorusMix", "chorusHiss", "chorusDelayI", "chorusDelayII", "chorusGainDry", "chorusGainWet", "chorusLfoRate", "chorusLfoRateII", "chorusBothRate", "chorusModDepth", "chorusSatBoost", "chorusFilterCutoff", "chorusHissColor",
             "lfoMaxRate", "lfoMinRate", "lfoDelayMax", "lfoResolution",
-            "vcfSelfOscThreshold", "vcfSaturation", "vcfResoComp", "vcfResoCompBoost", "vcfResPolK", "vcfFbScale", "vcfLfoDepth", "vcfEnvRange", "vcfSelfOscInt", "vcfWidth",
+            "lfoTempoSync", "lfoSyncDivision", "lfoKeySyncMode", "lfoWaveform", "lfoBipolar",
+            "vcfSelfOscThreshold", "vcfSaturation", "vcfResoComp", "vcfResoCompBoost", "vcfResPolK", "vcfLfoDepth", "vcfEnvRange", "vcfSelfOscInt", "vcfWidth",
             "hpfFreq1", "hpfFreq2", "hpfFreq3", "hpfBassBoostGain",
             "thermalIntensity", "thermalDrift", "thermalInertia", "thermalMigration",
             "vcaCrosstalk", "masterNoise", "stereoBleed", "voiceVariance", "unisonSpread",
             "dcoGlobalDrift", "dcoVoiceDrift", "vcaRippleDepth",
             "dcoDriftRate", "dcoLfoPitchDepth", "pwmOffThreshold",
             "pwmSlewRateManual", "pwmSlewRateLFO",
-            "a4Reference", "oversampling", "masterVolume",
+            "a4Reference", "oversampling", "masterVolume", "staggeredUpdateMaxMs",
             "name", "author", "category", "tags", "notes", "favorite", "date",
             "originGroup", "originBank", "originPatch", "version", "currentBank",
             "currentPreset", "activeABSlot"};

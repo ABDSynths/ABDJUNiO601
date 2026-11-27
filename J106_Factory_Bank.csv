@@ -1,3 +1,6 @@
+# Derived from KR106_Presets.h (Ultramaster KR-106), GPL-3.0.
+# Source: https://github.com/kayrockscreenprinting/ultramaster_kr106
+# 128 Juno-106 factory patches (A11..B88) extracted with scripts/convert_bank.py; floats are 0..1, switches and enums are [int].
 name,kBenderDco,kBenderVcf,kArpRate,kLfoRate,kLfoDelay,kDcoLfo,kDcoPwm,kDcoSub,kDcoNoise,kHpfFreq,kVcfFreq,kVcfRes,kVcfEnv,kVcfLfo,kVcfKbd,kVcaLevel,kEnvA,kEnvD,kEnvS,kEnvR,kTranspose,kHold,kArpeggio,kDcoPulse,kDcoSaw,kDcoSubSw,kChorusOff,kChorusI,kChorusII,kOctTranspose,kArpMode,kArpRange,kLfoMode,kPwmMode,kVcfEnvInv,kVcaMode,kBender,kTuning,kPower,kPortaMode,kPortaRate,kTransposeOffset,kBenderLfo,kAdsrMode
 "A11 Brass",0.000000,0.000000,0.944882,0.157480,0.385827,0.000000,0.971429,0.000000,0.000000,[1],0.275591,0.102362,0.456693,0.000000,0.677165,0.850394,0.023622,0.385827,0.354331,0.251969,0.000000,[0],[0],[0],[1],[0],[0],[1],[0],[0],[0],[0],[0],[1],[0],[0],0.000000,0.000000,[1],[2],0.000000,0.000000,0.000000,[1]
 "A12 Brass Swell",0.000000,0.000000,0.944882,0.047244,0.377953,0.000000,0.533333,0.551181,0.000000,[0],0.338583,0.133858,0.204724,0.000000,0.661417,0.590551,0.503937,0.929134,0.299213,0.291339,0.000000,[0],[0],[0],[1],[1],[0],[1],[0],[1],[0],[0],[0],[1],[0],[0],0.000000,0.000000,[1],[2],0.000000,0.000000,0.000000,[1]

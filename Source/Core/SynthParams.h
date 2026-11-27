@@ -87,8 +87,15 @@ struct SynthParams
     // [Build 25/27] LFO Calibration
     float lfoMaxRate    = 30.0f;
     float lfoMinRate    = 0.1f;
-    float lfoDelayMax   = 2.0f; // ficha del 60: 0..2 s (el 3.0 era la escala del ROM del 106)
+    float lfoDelayMax   = JunoConstants::kLfoDelayMaxSeconds; // recorrido global; la ley RC del 6/60 esta en JunoLfoProfile
     float lfoResolution = 7.5f;
+
+    // [Sprint 12] Extended LFO Features (SuperSix)
+    float lfoTempoSync    = 0.0f; // 0=Free, 1=Host Sync
+    float lfoSyncDivision = 7.0f; // 1/4 note (see LfoAnalog::SyncDivision)
+    float lfoKeySyncMode  = 2.0f; // 2=Free (vintage default)
+    float lfoWaveform     = 1.0f; // 1=Triangle (vintage default)
+    float lfoBipolar      = 1.0f; // 1=Bipolar [-1..+1]
 
     // [Build 28] HPF Calibration — values from ngspice AC simulation + schematic
     float hpfFreq1         = 122.0f; // Hardware: C=.022µF, R_eff=59.4K → 122 Hz (Juno-60)
@@ -101,7 +108,6 @@ struct SynthParams
     float vcfResoComp         = 0.5f;
     float vcfSaturation       = 1.0f;
     float vcfResPolK          = 1.24f;
-    float vcfFbScale          = 4.20f;
 
     // [Build 29] VCA & Mixer Calibration
     float vcaMasterGain   = 1.0f;
@@ -131,7 +137,7 @@ struct SynthParams
     float vcfEnvRange      = 2.0f;
     float vcfSelfOscInt    = 0.5f;
     float adsrMcuRate      = 3.0f;
-    float adsrDacSteps     = 1024.0f;
+    float adsrDacSteps     = 256.0f;
     float adsrOvershoot    = 1.08f;
     float vcaRippleDepth   = 0.0005f;
     float chorusHissColor  = 0.4f;
@@ -368,7 +374,6 @@ struct JunoTimeCurves
     static constexpr float kReleaseMin = 0.0015f;
     static constexpr float kReleaseMax = 12.0f;
 
-    static constexpr float kLfoMinHz    = 0.1f;
-    static constexpr float kLfoMaxHz    = 30.0f;
-    static constexpr float kLfoDelayMax = 3.0f;
+    static constexpr float kLfoMinHz = 0.1f;
+    static constexpr float kLfoMaxHz = 30.0f;
 };
