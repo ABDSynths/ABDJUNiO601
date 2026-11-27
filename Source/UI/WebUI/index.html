@@ -4,6 +4,8 @@
 <head>
     <meta charset="UTF-8">
     <title>ABD JUNiO 601 - Gold Standard</title>
+    <link rel="icon" type="image/x-icon" href="favicon.ico">
+    <link rel="apple-touch-icon" href="icon.png">
     <!-- Immediate black background to prevent white flash during bridge initialization -->
     <style>
         html, body { background-color: #111 !important; margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; }
@@ -109,10 +111,10 @@
             <div style="display: flex; align-items: center; gap: 15px; margin-right: 10px;">
                 <button id="wasm-audio-toggle-btn" class="topbar-audio-btn" style="background:#1e1e1e;border:1px solid #ff4444;color:#ff4444;font-family:monospace;font-size:10px;padding:3px 10px;border-radius:4px;cursor:pointer;font-weight:bold;transition:all 0.2s ease;">🔇 ACTIVAR AUDIO WEB</button>
                 <select id="model-profile-select" style="background:#1e1e1e;color:#fa0;border:1px solid #333;font-family:monospace;font-size:10px;padding:2px 5px;border-radius:3px;cursor:pointer;">
-                    <option value="3" selected>SUPER SIX HYBRID</option>
+                    <option value="0" selected>SUPER SIX HYBRID</option>
                     <option value="1">JUNO-106</option>
                     <option value="2">JUNO-60</option>
-                    <option value="0">JUNO-6</option>
+                    <option value="3">JUNO-6</option>
                 </select>
                 <div id="active-model-spec" style="font-family: 'Fragment Mono', monospace; font-size: 10px; color: #fa0; letter-spacing: 1px; font-weight: bold; pointer-events: none; text-transform: uppercase;">SUPER SIX HYBRID</div>
                 <div id="app-title-mini">ABD JUNiO 601</div>
@@ -608,7 +610,13 @@
                 <main id="engine-layout">
                     <div class="engine-row">
                         <section class="module" id="lfo">
-                            <div class="module-bar">LFO</div>
+                            <div class="module-bar">
+                                <span>LFO</span>
+                                <button type="button" class="lfo-mode-toggle" id="btn-lfo-mode" title="Toggle Vintage / Extended LFO Mode">
+                                    <span class="lfo-mode-led" id="led-lfo-mode"></span>
+                                    <span class="lfo-mode-txt">EXT</span>
+                                </button>
+                            </div>
                             <div class="painter-tape tape-stain" data-module="lfo" id="tape-lfo" style="--tape-rot: -2.3deg; --tape-age: 8deg; --stain-x: 72%; --stain-y: 35%">J106</div>
                             <div class="controls">
                                 <div class="ctrl" data-param="lfoRate">
@@ -625,6 +633,86 @@
                                         <div class="handle"></div>
                                     </div>
                                 </div>
+                            </div>
+                            <!-- Extended LFO Flyout / Drawer Panel -->
+                            <div class="lfo-ext-popover hidden" id="lfo-ext-popover">
+                                <div class="lfo-ext-header">
+                                    <span class="lfo-ext-title">LFO EXTENDED</span>
+                                    <button type="button" class="lfo-ext-close" id="btn-lfo-ext-close" title="Close">&times;</button>
+                                </div>
+                                
+                                <!-- TEMPO SYNC -->
+                                <div class="lfo-ext-row">
+                                    <div class="lfo-ext-lbl">TEMPO SYNC</div>
+                                    <div class="lfo-ext-btn-group">
+                                        <button type="button" class="lfo-ext-btn active" id="btn-lfo-sync-off">FREE (Hz)</button>
+                                        <button type="button" class="lfo-ext-btn" id="btn-lfo-sync-on">HOST BPM</button>
+                                    </div>
+                                </div>
+
+                                <!-- SYNC DIVISION -->
+                                <div class="lfo-ext-row" id="row-lfo-division">
+                                    <div class="lfo-ext-lbl">SYNC DIVISION</div>
+                                    <select class="lfo-ext-select" id="select-lfo-division">
+                                        <option value="0">32/1 (32 Bars)</option>
+                                        <option value="1">16/1 (16 Bars)</option>
+                                        <option value="2">8/1 (8 Bars)</option>
+                                        <option value="3">4/1 (4 Bars)</option>
+                                        <option value="4">2/1 (2 Bars)</option>
+                                        <option value="5">1/1 (Whole Note)</option>
+                                        <option value="6">1/2 (Half Note)</option>
+                                        <option value="7" selected>1/4 (Quarter Note)</option>
+                                        <option value="8">1/8 (Eighth Note)</option>
+                                        <option value="9">1/16 (16th Note)</option>
+                                        <option value="10">1/32 (32nd Note)</option>
+                                        <option value="11">1/64 (64th Note)</option>
+                                        <option value="12">1/2T (Half Triplet)</option>
+                                        <option value="13">1/4T (Quarter Triplet)</option>
+                                        <option value="14">1/8T (Eighth Triplet)</option>
+                                        <option value="15">1/16T (16th Triplet)</option>
+                                        <option value="16">1/2D (Half Dotted)</option>
+                                        <option value="17">1/4D (Quarter Dotted)</option>
+                                        <option value="18">1/8D (Eighth Dotted)</option>
+                                        <option value="19">1/16D (16th Dotted)</option>
+                                    </select>
+                                </div>
+
+                                <!-- KEY SYNC MODE -->
+                                <div class="lfo-ext-row">
+                                    <div class="lfo-ext-lbl">KEY SYNC MODE</div>
+                                    <div class="lfo-ext-btn-group">
+                                        <button type="button" class="lfo-ext-btn" id="btn-lfo-keysync-voice" data-val="0">VOICE</button>
+                                        <button type="button" class="lfo-ext-btn" id="btn-lfo-keysync-beat" data-val="1">BEAT</button>
+                                        <button type="button" class="lfo-ext-btn active" id="btn-lfo-keysync-free" data-val="2">FREE</button>
+                                    </div>
+                                </div>
+
+                                <!-- WAVEFORM -->
+                                <div class="lfo-ext-row">
+                                    <div class="lfo-ext-lbl">EXTENDED WAVEFORM</div>
+                                    <select class="lfo-ext-select" id="select-lfo-waveform">
+                                        <option value="0">Sine</option>
+                                        <option value="1" selected>Triangle (Vintage)</option>
+                                        <option value="2">Square</option>
+                                        <option value="3">Ramp Up</option>
+                                        <option value="4">Ramp Down</option>
+                                        <option value="5">Sample &amp; Hold</option>
+                                        <option value="6">Glide</option>
+                                        <option value="7">Pulse 25%</option>
+                                    </select>
+                                </div>
+
+                                <!-- POLARITY -->
+                                <div class="lfo-ext-row">
+                                    <div class="lfo-ext-lbl">POLARITY</div>
+                                    <div class="lfo-ext-btn-group">
+                                        <button type="button" class="lfo-ext-btn active" id="btn-lfo-polar-bi" data-val="1">BIPOLAR (&plusmn;)</button>
+                                        <button type="button" class="lfo-ext-btn" id="btn-lfo-polar-uni" data-val="0">UNIPOLAR (+)</button>
+                                    </div>
+                                </div>
+
+                                <!-- RESET TO VINTAGE -->
+                                <button type="button" class="lfo-ext-reset-btn" id="btn-lfo-reset-vintage">&#x21bb; RESET TO VINTAGE 1:1</button>
                             </div>
                         </section>
                         <section class="module" id="dco">
@@ -674,7 +762,7 @@
                                     </div>
                                     <div class="ctrl">
                                         <div class="lbl">MODE</div>
-                                        <div class="sw-unit small" data-param="pwmMode">
+                                        <div class="sw-unit small" data-param="pwmMode" data-state="0">
                                             <div class="sw-lbl top">LFO</div>
                                             <div class="sw-path">
                                                 <div class="sw-peg"></div>

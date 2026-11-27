@@ -23,17 +23,32 @@ Cal::CalibrationParam* CalibrationSettings::getParam(const std::string&)
 }
 
 void CalibrationSettings::load() {}
-void CalibrationSettings::save() {}
+bool CalibrationSettings::save()
+{
+    return false;
+}
 void CalibrationSettings::resetToDefaults() {}
 void CalibrationSettings::resetParam(const std::string&) {}
 void CalibrationSettings::resetCategory(const std::string&) {}
 void CalibrationSettings::hardResetToProfile(int) {}
 
-bool CalibrationSettings::loadFromPath(const std::string&) { return false; }
-bool CalibrationSettings::saveToPath(const std::string&) { return false; }
+bool CalibrationSettings::loadFromPath(const std::string&)
+{
+    return false;
+}
+bool CalibrationSettings::saveToPath(const std::string&)
+{
+    return false;
+}
 
-bool CalibrationSettings::importDacTableCsv(const std::string&) { return false; }
-bool CalibrationSettings::exportDacTableCsv(const std::string&) { return false; }
+bool CalibrationSettings::importDacTableCsv(const std::string&)
+{
+    return false;
+}
+bool CalibrationSettings::exportDacTableCsv(const std::string&)
+{
+    return false;
+}
 
 float CalibrationSettings::getDacHz(int index) const
 {
@@ -44,8 +59,14 @@ float CalibrationSettings::getDacHz(int index) const
     return 0.0f;
 }
 
-bool CalibrationSettings::importVcaTableCsv(const std::string&) { return false; }
-bool CalibrationSettings::exportVcaTableCsv(const std::string&) { return false; }
+bool CalibrationSettings::importVcaTableCsv(const std::string&)
+{
+    return false;
+}
+bool CalibrationSettings::exportVcaTableCsv(const std::string&)
+{
+    return false;
+}
 
 float CalibrationSettings::getVcaGain(int index) const
 {
@@ -56,8 +77,14 @@ float CalibrationSettings::getVcaGain(int index) const
     return 0.0f;
 }
 
-bool CalibrationSettings::importLfoSpeedTableCsv(const std::string&) { return false; }
-bool CalibrationSettings::exportLfoSpeedTableCsv(const std::string&) { return false; }
+bool CalibrationSettings::importLfoSpeedTableCsv(const std::string&)
+{
+    return false;
+}
+bool CalibrationSettings::exportLfoSpeedTableCsv(const std::string&)
+{
+    return false;
+}
 
 uint16_t CalibrationSettings::getLfoSpeedCoeff(int index) const
 {
@@ -65,8 +92,14 @@ uint16_t CalibrationSettings::getLfoSpeedCoeff(int index) const
     return 0;
 }
 
-bool CalibrationSettings::importLfoRampTableCsv(const std::string&) { return false; }
-bool CalibrationSettings::exportLfoRampTableCsv(const std::string&) { return false; }
+bool CalibrationSettings::importLfoRampTableCsv(const std::string&)
+{
+    return false;
+}
+bool CalibrationSettings::exportLfoRampTableCsv(const std::string&)
+{
+    return false;
+}
 
 uint16_t CalibrationSettings::getLfoRampIncrement(int index) const
 {
@@ -74,8 +107,14 @@ uint16_t CalibrationSettings::getLfoRampIncrement(int index) const
     return 0;
 }
 
-bool CalibrationSettings::importSubLevelTableCsv(const std::string&) { return false; }
-bool CalibrationSettings::exportSubLevelTableCsv(const std::string&) { return false; }
+bool CalibrationSettings::importSubLevelTableCsv(const std::string&)
+{
+    return false;
+}
+bool CalibrationSettings::exportSubLevelTableCsv(const std::string&)
+{
+    return false;
+}
 
 float CalibrationSettings::getSubLevel(int index) const
 {
@@ -84,8 +123,7 @@ float CalibrationSettings::getSubLevel(int index) const
     if (index >= 0 && index < 11)
     {
         static const float defaultSubLevel[11] = {
-            0.0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.0f
-        };
+            0.0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.0f};
         return defaultSubLevel[index];
     }
     return 0.0f;

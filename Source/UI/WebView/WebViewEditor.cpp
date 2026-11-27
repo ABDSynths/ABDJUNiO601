@@ -1,272 +1,275 @@
-#include <JuceHeader.h>
 #include "WebViewEditor.h"
 #include "../../Core/ABDSimpleJuno106AudioProcessor.h"
-#include "../../Core/PresetManager.h"
-#include "../../Core/JunoTapeDecoder.h"
 #include "../../Core/BuildVersion.h"
-#include <optional>
-#include "JunoModelConfig.h"
+#include "../../Core/JunoTapeDecoder.h"
+#include "../../Core/PresetManager.h"
+#include "../../Core/PwmModelRules.h"
 #include "BridgeActions.h"
 #include "BridgeImport.h"
-#include "BridgeService.h"
 #include "BridgeMenu.h"
+#include "BridgeService.h"
+#include "JunoModelConfig.h"
+#include <JuceHeader.h>
+#include <optional>
 
-
-
-
-WebViewEditor::WebViewEditor (ABDSimpleJuno106AudioProcessor& p)
-    : juce::AudioProcessorEditor (&p), audioProcessor (p)
+WebViewEditor::WebViewEditor(ABDSimpleJuno106AudioProcessor& p)
+    : juce::AudioProcessorEditor(&p), audioProcessor(p)
 {
     setWantsKeyboardFocus(false);
+
+    // Reglas PWM del modelo compilado. La UI las lee de initData.pwm en vez de
+    // repetir `isJ106 ? '2' : '3'` y el recorte de ENV. Fuente unica:
+    // PwmModelRules.h (la misma que usa el motor).
+    const PwmModelRules::Rules pwmRules  = PwmModelRules::forTargetModel((int)JUNO_TARGET_MODEL);
+    juce::DynamicObject::Ptr pwmRulesObj = new juce::DynamicObject();
+    pwmRulesObj->setProperty("stops", pwmRules.stops);
+    pwmRulesObj->setProperty("envAllowed", pwmRules.envAllowed);
+    pwmRulesObj->setProperty("inverted", pwmRules.inverted);
+    pwmRulesObj->setProperty("defaultMode", pwmRules.defaultMode);
+
     auto options = juce::WebBrowserComponent::Options{}
-        .withBackend (juce::WebBrowserComponent::Options::Backend::webview2)
-        .withInitialisationData ("buildVersion", juce::String(JUNO_BUILD_VERSION))
-        .withInitialisationData ("buildTimestamp", juce::String(JUNO_BUILD_TIMESTAMP))
-        .withInitialisationData ("productName", juce::String(getJunoModelName()))
-        .withInitialisationData ("targetModel", (int) JUNO_TARGET_MODEL)
-        .withNativeIntegrationEnabled (true)
-        .withWinWebView2Options (juce::WebBrowserComponent::Options::WinWebView2()
-            .withUserDataFolder (juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ABD_JUNiO_601_WebView2")))
-        .withResourceProvider ([this] (const juce::String& url) -> std::optional<juce::WebBrowserComponent::Resource> {
-            juce::String path = url;
-            if (path == "/" || path.isEmpty()) path = "/index.html";
-            if (path.startsWith("/")) path = path.substring(1);
-            
-            juce::File currentFile (__FILE__);
-            juce::File webUiDir = currentFile.getParentDirectory().getParentDirectory().getChildFile("WebUI");
-            if (!webUiDir.exists()) {
-                webUiDir = juce::File("d:\\desarrollos\\ABDSynths\\ABDJUNiO601\\Source\\UI\\WebUI");
-            }
-            if (!webUiDir.exists()) {
-                webUiDir = juce::File("d:\\desarrollos\\ABDJUNiO601\\Source\\UI\\WebUI");
-            }
-            if (!webUiDir.exists()) {
-                juce::File exeDir = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
-                webUiDir = exeDir.getChildFile("WebUI");
-            }
+                       .withBackend(juce::WebBrowserComponent::Options::Backend::webview2)
+                       .withInitialisationData("buildVersion", juce::String(JUNO_BUILD_VERSION))
+                       .withInitialisationData("buildTimestamp", juce::String(JUNO_BUILD_TIMESTAMP))
+                       .withInitialisationData("productName", juce::String(getJunoModelName()))
+                       .withInitialisationData("targetModel", (int)JUNO_TARGET_MODEL)
+                       .withInitialisationData("pwm", juce::var(pwmRulesObj.get()))
+                       .withNativeIntegrationEnabled(true)
+                       .withWinWebView2Options(juce::WebBrowserComponent::Options::WinWebView2()
+                                                   .withUserDataFolder(juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("ABD_JUNiO_601_WebView2")))
+                       .withResourceProvider([this](const juce::String& url) -> std::optional<juce::WebBrowserComponent::Resource> {
+                           juce::String path = url;
+                           if (path == "/" || path.isEmpty()) path = "/index.html";
+                           if (path.startsWith("/")) path = path.substring(1);
 
-            juce::File file = webUiDir.getChildFile(path.replace("/", "\\"));
-            
-            auto getMimeType = [](const juce::String& filename) {
-                if (filename.endsWithIgnoreCase(".html")) return "text/html";
-                if (filename.endsWithIgnoreCase(".css"))  return "text/css";
-                if (filename.endsWithIgnoreCase(".js"))   return "application/javascript";
-                if (filename.endsWithIgnoreCase(".png"))  return "image/png";
-                if (filename.endsWithIgnoreCase(".svg"))  return "image/svg+xml";
-                if (filename.endsWithIgnoreCase(".ttf"))  return "font/ttf";
-                if (filename.endsWithIgnoreCase(".woff")) return "font/woff";
-                if (filename.endsWithIgnoreCase(".woff2")) return "font/woff2";
-                return "application/octet-stream";
-            };
+                           // Solo dos origenes: junto al codigo fuente (build de desarrollo) o
+                           // junto al ejecutable (paquete). Las rutas absolutas que habia aqui
+                           // eran de una maquina concreta (una incluso con "ABDSynthS"), asi
+                           // que no aportaban nada fuera de ella.
+                           juce::File webUiDir = juce::File(__FILE__).getParentDirectory().getParentDirectory().getChildFile("WebUI");
+                           if (!webUiDir.exists())
+                               webUiDir = juce::File::getSpecialLocation(juce::File::currentExecutableFile)
+                                              .getParentDirectory()
+                                              .getChildFile("WebUI");
 
-            if (file.existsAsFile())
-            {
-                juce::MemoryBlock mb;
-                file.loadFileAsData(mb);
-                std::vector<std::byte> data(mb.getSize());
-                std::memcpy(data.data(), mb.getData(), mb.getSize());
-                return juce::WebBrowserComponent::Resource { std::move(data), getMimeType(file.getFileName()) };
-            }
+                           juce::File file = webUiDir.getChildFile(path.replace("/", "\\"));
 
-            auto getResourceFromBinary = [getMimeType] (const char* data, int size, const juce::String& filename) -> std::optional<juce::WebBrowserComponent::Resource> {
-                if (data == nullptr) return std::nullopt;
-                std::vector<std::byte> bytes (size);
-                std::memcpy (bytes.data(), data, (size_t)size);
-                return juce::WebBrowserComponent::Resource { std::move (bytes), getMimeType(filename) };
-            };
+                           auto getMimeType = [](const juce::String& filename) {
+                               if (filename.endsWithIgnoreCase(".html")) return "text/html";
+                               if (filename.endsWithIgnoreCase(".css")) return "text/css";
+                               if (filename.endsWithIgnoreCase(".js")) return "application/javascript";
+                               if (filename.endsWithIgnoreCase(".png")) return "image/png";
+                               if (filename.endsWithIgnoreCase(".svg")) return "image/svg+xml";
+                               if (filename.endsWithIgnoreCase(".ttf")) return "font/ttf";
+                               if (filename.endsWithIgnoreCase(".woff")) return "font/woff";
+                               if (filename.endsWithIgnoreCase(".woff2")) return "font/woff2";
+                               return "application/octet-stream";
+                           };
 
-            if (path == "index.html")   return getResourceFromBinary (BinaryData::index_html, BinaryData::index_htmlSize, "index.html");
-            if (path == "service.js")   return getResourceFromBinary (BinaryData::service_js, BinaryData::service_jsSize, "service.js");
-            if (path == "service.css")  return getResourceFromBinary (BinaryData::service_css, BinaryData::service_cssSize, "service.css");
-            if (path == "style.css")    return getResourceFromBinary (BinaryData::style_css, BinaryData::style_cssSize, "style.css");
+                           if (file.existsAsFile())
+                           {
+                               juce::MemoryBlock mb;
+                               file.loadFileAsData(mb);
+                               std::vector<std::byte> data(mb.getSize());
+                               std::memcpy(data.data(), mb.getData(), mb.getSize());
+                               return juce::WebBrowserComponent::Resource{std::move(data), getMimeType(file.getFileName())};
+                           }
 
-            juce::String resourceName = path.replace("/", "_").replace(".", "_").replace("-", "_").replace(" ", "_");
-            int binSize = 0;
-            const char* binData = BinaryData::getNamedResource(resourceName.toRawUTF8(), binSize);
-            
-            // Fallback for numeric mangling (e.g. 0.png -> _0_png)
-            if (binData == nullptr) {
-                juce::String filename = path.fromLastOccurrenceOf("/", false, false);
-                if (filename.isEmpty()) filename = path;
-                juce::String flattenedName = filename.replace(".", "_").replace("-", "_").replace(" ", "_");
-                if (juce::CharacterFunctions::isDigit(flattenedName[0])) flattenedName = "_" + flattenedName;
-                binData = BinaryData::getNamedResource(flattenedName.toRawUTF8(), binSize);
-            }
+                           auto getResourceFromBinary = [getMimeType](const char* data, int size, const juce::String& filename) -> std::optional<juce::WebBrowserComponent::Resource> {
+                               if (data == nullptr) return std::nullopt;
+                               std::vector<std::byte> bytes(size);
+                               std::memcpy(bytes.data(), data, (size_t)size);
+                               return juce::WebBrowserComponent::Resource{std::move(bytes), getMimeType(filename)};
+                           };
 
-            if (binData != nullptr) return getResourceFromBinary(binData, binSize, path);
+                           // Los cuatro casos explicitos que habia aqui (index.html, service.js,
+                           // service.css, style.css) los resuelve igual la lista de candidatos
+                           // de abajo: normalisedName("index.html") == "index_html", que es el
+                           // nombre que genera juce_add_binary_data. Se quitan por redundantes.
+                           const juce::String normalisedName     = path.replace("/", "_").replace(".", "_").replace(" ", "_");
+                           const juce::String filename           = path.fromLastOccurrenceOf("/", false, false);
+                           const juce::String normalisedFilename = filename.replace(".", "_").replace(" ", "_");
+                           const juce::String candidates[]       = {
+                               normalisedName,
+                               normalisedName.replace("-", ""),
+                               normalisedFilename,
+                               normalisedFilename.replace("-", ""),
+                               normalisedName.replace("-", "_")};
 
-            return std::nullopt;
-        })
-                .withNativeFunction ("setParameter", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            BridgeActions::setParameter(audioProcessor, args, std::move(completion));
-        })
-                .withNativeFunction ("beginGesture", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            BridgeActions::beginGesture(audioProcessor, args, std::move(completion));
-        })
-                .withNativeFunction ("endGesture", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            BridgeActions::endGesture(audioProcessor, args, std::move(completion));
-        })
-                .withNativeFunction ("getCalibrationParams", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            BridgeActions::getCalibrationParams(audioProcessor, args, std::move(completion));
-        })
-                .withNativeFunction ("setCalibrationParam", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            BridgeActions::setCalibrationParam(audioProcessor, args, std::move(completion));
-        })
-        .withNativeFunction ("serviceAction", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            BridgeService::serviceAction(audioProcessor, fileChooser, args,
-                [this](const juce::String& e, const juce::var& v) { dispatchToJS(e, v); },
-                std::move(completion));
-        })
-                .withNativeFunction ("loadPreset", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            BridgeActions::loadPreset(audioProcessor, args, std::move(completion));
-        })
-                .withNativeFunction ("loadLibraryPreset", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            BridgeActions::loadLibraryPreset(audioProcessor, args, std::move(completion));
-        })
+                           int binSize         = 0;
+                           const char* binData = nullptr;
+                           for (const auto& candidate : candidates)
+                           {
+                               if (candidate.isEmpty()) continue;
+                               if ((binData = BinaryData::getNamedResource(candidate.toRawUTF8(), binSize)) != nullptr)
+                                   break;
+                           }
 
-                .withNativeFunction ("runSelfTest", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            BridgeActions::runSelfTest(audioProcessor, args,
-                [this]() { notifySelfTestState(); },
-                std::move(completion));
-        })
-        .withNativeFunction ("menuAction", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            // Handle uiReady inline (tightly coupled to editor state)
-            if (args.size() >= 1 && args[0].toString() == "uiReady") {
-                writeLog("[JUNiO] UI READY - Performing full state dump");
-                sendPresetListUpdate();
-                if (auto* pm = audioProcessor.getPresetManager()) {
-                    const auto& pr = pm->getCurrentPreset();
-                    sendBankPatchUpdate(pr.originGroup, pr.originBank, pr.originPatch);
-                    juce::String lcdString = "P: " + juce::String(audioProcessor.getCurrentProgram() + 1) + " " + audioProcessor.getProgramName(audioProcessor.getCurrentProgram());
-                    dispatchToJS("onLCDUpdate", lcdString);
-                    notifySelfTestState();
-                }
-                completion({});
-                return;
-            }
-            BridgeMenu::menuAction(audioProcessor, fileChooser,
-                pendingImportFile, pendingImportFormat,
-                pendingTapeFile, pendingSmartResult, selectedDecoderIndex,
-                args,
-                [this](const juce::String& e, const juce::var& v) { dispatchToJS(e, v); },
-                [this]() { sendPresetListUpdate(); },
-                [this]() { showAboutCallback(); },
-                [this]() { showSettingsCallback(); },
-                [this]() { showServiceModeCallback(); },
-                std::move(completion));
-        })
-        .withNativeFunction ("setBrowserData", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            BridgeActions::setBrowserData(audioProcessor, args, std::move(completion));
-        })
-                .withNativeFunction ("getSynthState", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            BridgeActions::getSynthState(audioProcessor, args, std::move(completion));
-        })
-                .withNativeFunction ("getBrowserData", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            BridgeActions::getBrowserData(audioProcessor, args, std::move(completion));
-        })
-                .withNativeFunction ("setFavorite", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            BridgeActions::setFavorite(audioProcessor, args, std::move(completion));
-        })
-                .withNativeFunction ("updateMetadata", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            BridgeActions::updateMetadata(audioProcessor, args, std::move(completion));
-        })
-        .withNativeFunction ("exportBank", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            BridgeActions::exportBank(audioProcessor, fileChooser, args, std::move(completion));
-        })
-        .withNativeFunction ("importBank", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            BridgeActions::importBank(audioProcessor, fileChooser, args, std::move(completion));
-        })
-                .withNativeFunction ("savePresetDetailed", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            BridgeActions::savePresetDetailed(audioProcessor, args,
-                [this](const juce::String& e, const juce::var& v) { dispatchToJS(e, v); },
-                [this]() { sendPresetListUpdate(); },
-                std::move(completion));
-        })
-                .withNativeFunction ("saveAsNewPresetDetailed", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            BridgeActions::saveAsNewPresetDetailed(audioProcessor, args,
-                [this](const juce::String& e, const juce::var& v) { dispatchToJS(e, v); },
-                [this]() { sendPresetListUpdate(); },
-                std::move(completion));
-        })
-                .withNativeFunction ("confirmImportFile", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            BridgeImport::confirmImportFile(audioProcessor, pendingImportFile, pendingImportFormat, args,
-                [this](const juce::String& e, const juce::var& v) { dispatchToJS(e, v); },
-                [this]() { sendPresetListUpdate(); },
-                [this]() { audioProcessor.requestPatchDump(); },
-                std::move(completion));
-        })
-                .withNativeFunction ("confirmTapeImport", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            BridgeImport::confirmTapeImport(audioProcessor, pendingTapeFile, pendingSmartResult,
-                selectedDecoderIndex, args,
-                [this](const juce::String& e, const juce::var& v) { dispatchToJS(e, v); },
-                std::move(completion));
-        })
-                .withNativeFunction ("pianoNoteOn", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            BridgeActions::pianoNoteOn(audioProcessor, args, std::move(completion));
-        })
-                .withNativeFunction ("pianoNoteOff", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            BridgeActions::pianoNoteOff(audioProcessor, args, std::move(completion));
-        })
-                .withNativeFunction ("chooseDirectory", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            BridgeActions::chooseDirectory(audioProcessor, fileChooser, args, std::move(completion));
-        })
-                .withNativeFunction ("getLibraryPath", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            BridgeActions::getLibraryPath(audioProcessor, args, std::move(completion));
-        })
-                .withNativeFunction ("setLibraryPath", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            BridgeActions::setLibraryPath(audioProcessor, args, std::move(completion));
-        })
-        .withNativeFunction ("uiReady", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
-            juce::ignoreUnused(args);
-            writeLog("[JUNiO] JS UI is Ready. Sending Initial State...");
-            
-            // Mandatory completion for JUCE 8
-            completion (juce::var::undefined());
+                           // Fallback for numeric mangling (e.g. 0.png -> _0_png)
+                           if (binData == nullptr)
+                           {
+                               juce::String flattenedName = normalisedFilename.replace("-", "_");
+                               if (flattenedName.isNotEmpty() && juce::CharacterFunctions::isDigit(flattenedName[0]))
+                                   flattenedName = "_" + flattenedName;
+                               binData = BinaryData::getNamedResource(flattenedName.toRawUTF8(), binSize);
+                           }
 
-            // Use a small delay to ensure JS listeners are fully active
-            juce::Timer::callAfterDelay(100, [this]() {
-                writeLog("[JUNiO] Sending delayed state dump...");
-                
-                // 1. Version Info
-                juce::String versionStr = "1.3.0 (Build " + juce::String(JUNO_BUILD_VERSION) + ")";
-                dispatchToJS ("onVersionUpdate", versionStr);
-                
-                // Send both product name and target model
-                juce::DynamicObject::Ptr modelInfo = new juce::DynamicObject();
-                modelInfo->setProperty("name", juce::String(getJunoModelName()));
-                modelInfo->setProperty("targetModel", (int) JUNO_TARGET_MODEL);
-                dispatchToJS ("onProductNameUpdate", juce::var(modelInfo.get()));
-                
-                int prog = audioProcessor.getCurrentProgram();
-                int group = prog / 64;
-                int rem = prog % 64;
-                int bank = (rem / 8) + 1;
-                int patch = (rem % 8) + 1;
-                
-                juce::String lcdString = "P: " + juce::String(prog + 1) + " " + audioProcessor.getProgramName(prog);
-                dispatchToJS ("onLCDUpdate", lcdString);
-                
-                sendBankPatchUpdate(group, bank, patch);
+                           if (binData != nullptr) return getResourceFromBinary(binData, binSize, path);
 
-                // Initial parameter sync
-                for (auto* param : audioProcessor.getParameters()) {
-                    if (auto* p = dynamic_cast<juce::AudioProcessorParameterWithID*>(param)) {
-                        updateParameterInJS(p->getParameterID(), p->getValue());
-                    }
-                }
-                
-                // Sync lastParams immediately
-                audioProcessor.updateParamsFromAPVTS();
-                audioProcessor.requestPatchDump();
-                
-                writeLog("[JUNiO] Initial State Sync Complete");
-            });
-        })
-;
+                           return std::nullopt;
+                       })
+                       .withNativeFunction("setParameter", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           BridgeActions::setParameter(audioProcessor, args, std::move(completion));
+                       })
+                       .withNativeFunction("beginGesture", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           BridgeActions::beginGesture(audioProcessor, args, std::move(completion));
+                       })
+                       .withNativeFunction("endGesture", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           BridgeActions::endGesture(audioProcessor, args, std::move(completion));
+                       })
+                       .withNativeFunction("getCalibrationParams", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           BridgeActions::getCalibrationParams(audioProcessor, args, std::move(completion));
+                       })
+                       .withNativeFunction("setCalibrationParam", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           BridgeActions::setCalibrationParam(audioProcessor, args, std::move(completion));
+                       })
+                       .withNativeFunction("serviceAction", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           BridgeService::serviceAction(audioProcessor, fileChooser, args, [this](const juce::String& e, const juce::var& v) { dispatchToJS(e, v); }, std::move(completion));
+                       })
+                       .withNativeFunction("loadPreset", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           BridgeActions::loadPreset(audioProcessor, args, std::move(completion));
+                       })
+                       .withNativeFunction("loadLibraryPreset", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           BridgeActions::loadLibraryPreset(audioProcessor, args, std::move(completion));
+                       })
 
-    webComponent = std::make_unique<juce::WebBrowserComponent> (options);
-    addAndMakeVisible (webComponent.get());
-    webComponent->goToURL (juce::WebBrowserComponent::getResourceProviderRoot());
+                       .withNativeFunction("runSelfTest", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           BridgeActions::runSelfTest(audioProcessor, args, [this]() { notifySelfTestState(); }, std::move(completion));
+                       })
+                       .withNativeFunction("menuAction", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           // Handle uiReady inline (tightly coupled to editor state)
+                           if (args.size() >= 1 && args[0].toString() == "uiReady")
+                           {
+                               writeLog("[JUNiO] UI READY - Performing full state dump");
+                               sendPresetListUpdate();
+                               if (auto* pm = audioProcessor.getPresetManager())
+                               {
+                                   const auto& pr = pm->getCurrentPreset();
+                                   sendBankPatchUpdate(pr.originGroup, pr.originBank, pr.originPatch);
+                                   juce::String lcdString = "P: " + juce::String(audioProcessor.getCurrentProgram() + 1) + " " + audioProcessor.getProgramName(audioProcessor.getCurrentProgram());
+                                   dispatchToJS("onLCDUpdate", lcdString);
+                                   notifySelfTestState();
+                               }
+                               completion({});
+                               return;
+                           }
+                           BridgeMenu::menuAction(audioProcessor, fileChooser, pendingImportFile, pendingImportFormat, pendingTapeFile, pendingSmartResult, selectedDecoderIndex, args, [this](const juce::String& e, const juce::var& v) { dispatchToJS(e, v); }, [this]() { sendPresetListUpdate(); }, [this]() { showAboutCallback(); }, [this]() { showSettingsCallback(); }, [this]() { showServiceModeCallback(); }, std::move(completion));
+                       })
+                       .withNativeFunction("setBrowserData", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           BridgeActions::setBrowserData(audioProcessor, args, std::move(completion));
+                       })
+                       .withNativeFunction("getSynthState", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           BridgeActions::getSynthState(audioProcessor, args, std::move(completion));
+                       })
+                       .withNativeFunction("getBrowserData", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           BridgeActions::getBrowserData(audioProcessor, args, std::move(completion));
+                       })
+                       .withNativeFunction("setFavorite", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           BridgeActions::setFavorite(audioProcessor, args, std::move(completion));
+                       })
+                       .withNativeFunction("updateMetadata", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           BridgeActions::updateMetadata(audioProcessor, args, std::move(completion));
+                       })
+                       .withNativeFunction("exportBank", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           BridgeActions::exportBank(audioProcessor, fileChooser, args, std::move(completion));
+                       })
+                       .withNativeFunction("importBank", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           BridgeActions::importBank(audioProcessor, fileChooser, args, std::move(completion));
+                       })
+                       .withNativeFunction("savePresetDetailed", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           BridgeActions::savePresetDetailed(audioProcessor, args, [this](const juce::String& e, const juce::var& v) { dispatchToJS(e, v); }, [this]() { sendPresetListUpdate(); }, std::move(completion));
+                       })
+                       .withNativeFunction("saveAsNewPresetDetailed", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           BridgeActions::saveAsNewPresetDetailed(audioProcessor, args, [this](const juce::String& e, const juce::var& v) { dispatchToJS(e, v); }, [this]() { sendPresetListUpdate(); }, std::move(completion));
+                       })
+                       .withNativeFunction("confirmImportFile", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           BridgeImport::confirmImportFile(audioProcessor, pendingImportFile, pendingImportFormat, args, [this](const juce::String& e, const juce::var& v) { dispatchToJS(e, v); }, [this]() { sendPresetListUpdate(); }, [this]() { audioProcessor.requestPatchDump(); }, std::move(completion));
+                       })
+                       .withNativeFunction("confirmTapeImport", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           BridgeImport::confirmTapeImport(audioProcessor, pendingTapeFile, pendingSmartResult, selectedDecoderIndex, args, [this](const juce::String& e, const juce::var& v) { dispatchToJS(e, v); }, std::move(completion));
+                       })
+                       .withNativeFunction("pianoNoteOn", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           BridgeActions::pianoNoteOn(audioProcessor, args, std::move(completion));
+                       })
+                       .withNativeFunction("pianoNoteOff", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           BridgeActions::pianoNoteOff(audioProcessor, args, std::move(completion));
+                       })
+                       .withNativeFunction("chooseDirectory", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           BridgeActions::chooseDirectory(audioProcessor, fileChooser, args, std::move(completion));
+                       })
+                       .withNativeFunction("getLibraryPath", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           BridgeActions::getLibraryPath(audioProcessor, args, std::move(completion));
+                       })
+                       .withNativeFunction("setLibraryPath", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           BridgeActions::setLibraryPath(audioProcessor, args, std::move(completion));
+                       })
+                       .withNativeFunction("uiReady", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                           juce::ignoreUnused(args);
+                           writeLog("[JUNiO] JS UI is Ready. Sending Initial State...");
+
+                           // Mandatory completion for JUCE 8
+                           completion(juce::var::undefined());
+
+                           // Use a small delay to ensure JS listeners are fully active
+                           juce::Timer::callAfterDelay(100, [this]() {
+                               writeLog("[JUNiO] Sending delayed state dump...");
+
+                               // 1. Version Info
+                               juce::String versionStr = "1.3.0 (Build " + juce::String(JUNO_BUILD_VERSION) + ")";
+                               dispatchToJS("onVersionUpdate", versionStr);
+
+                               // Send both product name and target model
+                               juce::DynamicObject::Ptr modelInfo = new juce::DynamicObject();
+                               modelInfo->setProperty("name", juce::String(getJunoModelName()));
+                               modelInfo->setProperty("targetModel", (int)JUNO_TARGET_MODEL);
+                               dispatchToJS("onProductNameUpdate", juce::var(modelInfo.get()));
+
+                               int prog  = audioProcessor.getCurrentProgram();
+                               int group = prog / 64;
+                               int rem   = prog % 64;
+                               int bank  = (rem / 8) + 1;
+                               int patch = (rem % 8) + 1;
+
+                               juce::String lcdString = "P: " + juce::String(prog + 1) + " " + audioProcessor.getProgramName(prog);
+                               dispatchToJS("onLCDUpdate", lcdString);
+
+                               sendBankPatchUpdate(group, bank, patch);
+
+                               // Aviso de perfil recuperado: si calibration.json era ilegible,
+                               // save() queda bloqueado hasta que el usuario acepte desde la UI.
+                               dispatchToJS("onCalibrationRecoveryStatus",
+                                            BridgeService::calibrationRecoveryStatus(audioProcessor));
+
+                               // Initial parameter sync
+                               for (auto* param : audioProcessor.getParameters())
+                               {
+                                   if (auto* p = dynamic_cast<juce::AudioProcessorParameterWithID*>(param))
+                                   {
+                                       updateParameterInJS(p->getParameterID(), p->getValue());
+                                   }
+                               }
+
+                               // Sync lastParams immediately
+                               audioProcessor.updateParamsFromAPVTS();
+                               audioProcessor.requestPatchDump();
+
+                               writeLog("[JUNiO] Initial State Sync Complete");
+                           });
+                       });
+
+    webComponent = std::make_unique<juce::WebBrowserComponent>(options);
+    addAndMakeVisible(webComponent.get());
+    webComponent->goToURL(juce::WebBrowserComponent::getResourceProviderRoot());
 
     // Listen to parameter changes
     const juce::StringArray paramIDs = {
@@ -282,19 +285,18 @@ WebViewEditor::WebViewEditor (ABDSimpleJuno106AudioProcessor& p)
         "delayEnabled", "delaySetting", "delayRepeatRate", "delayIntensity",
         "delayBass", "delayTreble", "delayReverbVol", "delayEchoVol",
         "delayEchoCancel", "delaySyncEnabled", "delaySyncDivision",
-        "delayReverbType", "delayWowFlutter", "delayReverbDecay", "delayEchoIsolator"
-    };
+        "delayReverbType", "delayWowFlutter", "delayReverbDecay", "delayEchoIsolator"};
     for (int i = 0; i < paramIDs.size(); ++i)
-        audioProcessor.getAPVTS().addParameterListener (paramIDs[i], this);
+        audioProcessor.getAPVTS().addParameterListener(paramIDs[i], this);
 
-    startTimerHz(30); 
-    setColour (juce::ResizableWindow::backgroundColourId, juce::Colours::black);
-    setSize (1240, 750);
+    startTimerHz(30);
+    setColour(juce::ResizableWindow::backgroundColourId, juce::Colours::black);
+    setSize(1240, 750);
 }
 
 WebViewEditor::~WebViewEditor()
 {
-    audioProcessor.editor = nullptr;
+    audioProcessor.editor            = nullptr;
     const juce::StringArray paramIDs = {
         "masterVolume", "lfoRate", "lfoDelay", "lfoToDCO", "pwm", "pwmMode",
         "hpfFreq", "vcfFreq", "resonance", "envAmount", "vcfPolarity", "kybdTracking", "lfoToVCF",
@@ -308,27 +310,27 @@ WebViewEditor::~WebViewEditor()
         "delayEnabled", "delaySetting", "delayRepeatRate", "delayIntensity",
         "delayBass", "delayTreble", "delayReverbVol", "delayEchoVol",
         "delayEchoCancel", "delaySyncEnabled", "delaySyncDivision",
-        "delayReverbType", "delayWowFlutter", "delayReverbDecay", "delayEchoIsolator"
-    };
+        "delayReverbType", "delayWowFlutter", "delayReverbDecay", "delayEchoIsolator"};
     for (int i = 0; i < paramIDs.size(); ++i)
-        audioProcessor.getAPVTS().removeParameterListener (paramIDs[i], this);
+        audioProcessor.getAPVTS().removeParameterListener(paramIDs[i], this);
 }
 
-void WebViewEditor::parameterChanged (const juce::String& parameterID, float newValue)
+void WebViewEditor::parameterChanged(const juce::String& parameterID, float newValue)
 {
     // [Build 18] Ensure engine refreshes its mirror parameters
     audioProcessor.paramsAreDirty.store(true);
-    
+
     // [Build 21] Always normalize to 0..1 for UI sliders
     float normalizedValue = newValue;
-    if (auto* param = audioProcessor.getAPVTS().getParameter(parameterID)) {
+    if (auto* param = audioProcessor.getAPVTS().getParameter(parameterID))
+    {
         normalizedValue = param->getValue(); // AudioProcessorParameter::getValue() is always 0..1
     }
-    
-    updateParameterInJS (parameterID, normalizedValue);
+
+    updateParameterInJS(parameterID, normalizedValue);
 }
 
-void WebViewEditor::updateParameterInJS (const juce::String& paramID, float value)
+void WebViewEditor::updateParameterInJS(const juce::String& paramID, float value)
 {
     juce::DynamicObject::Ptr obj = new juce::DynamicObject();
     obj->setProperty("id", paramID);
@@ -339,9 +341,11 @@ void WebViewEditor::updateParameterInJS (const juce::String& paramID, float valu
 void WebViewEditor::updateSysExInJS()
 {
     auto msg = audioProcessor.getCurrentSysExData();
-    if (msg.getRawDataSize() > 0 && msg.getRawData() != lastSysEx.getRawData()) {
+    if (msg.getRawDataSize() > 0 && msg.getRawData() != lastSysEx.getRawData())
+    {
         juce::String hex;
-        for (int i=0; i < msg.getRawDataSize(); ++i) {
+        for (int i = 0; i < msg.getRawDataSize(); ++i)
+        {
             hex += juce::String::toHexString((int)msg.getRawData()[i]).toUpperCase().paddedLeft('0', 2);
             if (i < msg.getRawDataSize() - 1) hex += " ";
         }
@@ -359,21 +363,23 @@ void WebViewEditor::timerCallback()
 #endif
     if (audioProcessor.popMidiTrafficFlag())
         dispatchToJS("onMidiTraffic", true);
-    if (auto* pm = audioProcessor.getPresetManager()) {
+    if (auto* pm = audioProcessor.getPresetManager())
+    {
         int absoluteIdx = (pm->getCurrentLibraryIndex() * 64) + pm->getCurrentPresetIndex();
-        if (absoluteIdx != lastPresetIndex) {
+        if (absoluteIdx != lastPresetIndex)
+        {
             lastPresetIndex = absoluteIdx;
-            
-            int group = pm->getCurrentLibraryIndex();
+
+            int group    = pm->getCurrentLibraryIndex();
             int localIdx = pm->getCurrentPresetIndex();
-            int bank = (localIdx / 8) + 1;
-            int patch = (localIdx % 8) + 1;
+            int bank     = (localIdx / 8) + 1;
+            int patch    = (localIdx % 8) + 1;
             sendBankPatchUpdate(group, bank, patch);
-            
-            juce::String libName = pm->getLibrary(group).name.replace("- ", "").toUpperCase();
-            const auto& p = pm->getCurrentLibrary().patches[(size_t)localIdx];
+
+            juce::String libName    = pm->getLibrary(group).name.replace("- ", "").toUpperCase();
+            const auto& p           = pm->getCurrentLibrary().patches[(size_t)localIdx];
             juce::String presetInfo = p.category + " " + p.name;
-            
+
             juce::String lcdText = libName + " - P: " + juce::String(localIdx + 1) + " " + presetInfo;
             dispatchToJS("onLCDUpdate", lcdText);
         }
@@ -381,7 +387,8 @@ void WebViewEditor::timerCallback()
 
     // Monitor Tuning Title changes
     juce::String currentTuning = audioProcessor.getCurrentTuningName();
-    if (currentTuning != lastTuningName) {
+    if (currentTuning != lastTuningName)
+    {
         lastTuningName = currentTuning;
         dispatchToJS("onTuningUpdate", currentTuning);
     }
@@ -395,7 +402,8 @@ void WebViewEditor::timerCallback()
 
     // Delay Sync BPM (only dispatched when non-zero — JS decides whether to display)
     double currentBPM = audioProcessor.getDelaySyncBPM();
-    if (std::abs(currentBPM - lastDispatchedBPM) > 0.5) {
+    if (std::abs(currentBPM - lastDispatchedBPM) > 0.5)
+    {
         lastDispatchedBPM = currentBPM;
         dispatchToJS("onDelayBPMUpdate", currentBPM);
     }
@@ -403,7 +411,8 @@ void WebViewEditor::timerCallback()
 
 void WebViewEditor::dispatchToJS(const juce::Identifier& eventId, const juce::var& payload)
 {
-    if (webComponent) {
+    if (webComponent)
+    {
         // [OMEGA] Hardened JUCE 8 emission
         webComponent->emitEventIfBrowserIsVisible(eventId.toString(), payload);
 
@@ -415,15 +424,24 @@ void WebViewEditor::dispatchToJS(const juce::Identifier& eventId, const juce::va
     }
 }
 
-void WebViewEditor::showAboutCallback()       { dispatchToJS ("onShowAbout", {}); }
-void WebViewEditor::showSettingsCallback()    { dispatchToJS ("onShowSettings", {}); }
-void WebViewEditor::showServiceModeCallback() { dispatchToJS ("showModal", "serviceMode"); }
+void WebViewEditor::showAboutCallback()
+{
+    dispatchToJS("onShowAbout", {});
+}
+void WebViewEditor::showSettingsCallback()
+{
+    dispatchToJS("onShowSettings", {});
+}
+void WebViewEditor::showServiceModeCallback()
+{
+    dispatchToJS("showModal", "serviceMode");
+}
 
 void WebViewEditor::sendPresetListUpdate()
 {
     if (auto* pm = audioProcessor.getPresetManager())
     {
-        juce::DynamicObject::Ptr root (new juce::DynamicObject());
+        juce::DynamicObject::Ptr root(new juce::DynamicObject());
         root->setProperty(juce::Identifier("currentLibrary"), juce::var(pm->getCurrentLibraryName()));
         root->setProperty(juce::Identifier("currentPresetIndex"), juce::var(pm->getCurrentPresetIndex()));
 
@@ -434,16 +452,16 @@ void WebViewEditor::sendPresetListUpdate()
         {
             const auto& p = lib.patches[(size_t)i];
 
-            juce::DynamicObject::Ptr o (new juce::DynamicObject());
-            o->setProperty(juce::Identifier("index"),    juce::var(i));
-            o->setProperty(juce::Identifier("name"),     juce::var(p.name));
+            juce::DynamicObject::Ptr o(new juce::DynamicObject());
+            o->setProperty(juce::Identifier("index"), juce::var(i));
+            o->setProperty(juce::Identifier("name"), juce::var(p.name));
             o->setProperty(juce::Identifier("category"), juce::var(p.category));
-            o->setProperty(juce::Identifier("author"),   juce::var(p.author));
-            o->setProperty(juce::Identifier("tags"),     juce::var(p.tags));
+            o->setProperty(juce::Identifier("author"), juce::var(p.author));
+            o->setProperty(juce::Identifier("tags"), juce::var(p.tags));
             o->setProperty(juce::Identifier("favorite"), juce::var(p.isFavorite));
 
             o->setProperty(juce::Identifier("originGroup"), juce::var(p.originGroup));
-            o->setProperty(juce::Identifier("originBank"),  juce::var(p.originBank));
+            o->setProperty(juce::Identifier("originBank"), juce::var(p.originBank));
             o->setProperty(juce::Identifier("originPatch"), juce::var(p.originPatch));
 
             items.add(juce::var(o.get()));
@@ -454,46 +472,48 @@ void WebViewEditor::sendPresetListUpdate()
     }
 }
 
-void WebViewEditor::sendBankPatchUpdate (int group, int bank, int patch)
+void WebViewEditor::sendBankPatchUpdate(int group, int bank, int patch)
 {
-    juce::DynamicObject::Ptr obj (new juce::DynamicObject());
+    juce::DynamicObject::Ptr obj(new juce::DynamicObject());
     obj->setProperty(juce::Identifier("group"), juce::var(group));
-    obj->setProperty(juce::Identifier("bank"),  juce::var(bank));
+    obj->setProperty(juce::Identifier("bank"), juce::var(bank));
     obj->setProperty(juce::Identifier("patch"), juce::var(patch));
 
     dispatchToJS("onBankPatchUpdate", juce::var(obj.get()));
 }
 
-void WebViewEditor::updateLCDInJS (const juce::String& text)
+void WebViewEditor::updateLCDInJS(const juce::String& text)
 {
     dispatchToJS("onLCDUpdate", text);
 }
 
-void WebViewEditor::postMessage (const juce::String& json)
+void WebViewEditor::postMessage(const juce::String& json)
 {
-    if (webComponent) webComponent->emitEventIfBrowserIsVisible ("hostEvent", json);
+    if (webComponent) webComponent->emitEventIfBrowserIsVisible("hostEvent", json);
 }
 
-void WebViewEditor::paint (juce::Graphics& g)
+void WebViewEditor::paint(juce::Graphics& g)
 {
-    g.fillAll (getLookAndFeel().findColour (juce::ResizableWindow::backgroundColourId));
+    g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId));
 }
 
 void WebViewEditor::resized()
 {
-    if (webComponent) webComponent->setBounds (getLocalBounds());
+    if (webComponent) webComponent->setBounds(getLocalBounds());
 }
 
-void WebViewEditor::writeLog(const juce::String& msg) {
-    juce::Logger::writeToLog (msg);
+void WebViewEditor::writeLog(const juce::String& msg)
+{
+    juce::Logger::writeToLog(msg);
 }
 
 void WebViewEditor::notifySelfTestState()
 {
-    auto res = audioProcessor.getLastSelfTestResult();
+    auto res                     = audioProcessor.getLastSelfTestResult();
     juce::DynamicObject::Ptr obj = new juce::DynamicObject();
     obj->setProperty("hasRun", res.hasRun);
-    if (res.hasRun) {
+    if (res.hasRun)
+    {
         obj->setProperty("ok", res.ok);
         obj->setProperty("presetFailures", res.presetFailures);
         obj->setProperty("sysExOk", res.sysExOk);

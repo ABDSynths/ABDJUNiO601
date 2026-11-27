@@ -45,15 +45,19 @@
             hpfFreq: hpf
         };
 
-        if (isJuno60) {
-            const pwm = (raw.sw1 & 0x40) ? patch.pwm : 0.0;
-            const subOsc = (raw.sw1 & 0x20) ? patch.subOsc : 0.0;
-            return {
-                ...patch,
-                pwmAmount: pwm,
-                pwm: pwm,
-                subOscLevel: subOsc,
-                subOsc: subOsc,
+        // Entre los dos protocolos solo cambian los switches, asi que se
+        // calculan aparte y hay UNA sola salida: {...base, ...switches}.
+        // El 60 reparte SW1 al reves que el 106 y no tiene coro:
+        //   saw@3, pulse@4, sub@5, pwm@6, modo PWM@7  (fuente de verdad:
+        //   JunoFormatConverter::juno60BytesToValueTree).
+        // El 106 sigue JunoProtocol::decodeSW1/SW2: pulse@3, saw@4, chorus en
+        // SW1 (enable activo a 0, bit 6 = modo I) y PWM MODE en SW2 bit 0.
+        const switches = isJuno60
+            ? {
+                pwmAmount: (raw.sw1 & 0x40) ? patch.pwm : 0.0,
+                pwm: (raw.sw1 & 0x40) ? patch.pwm : 0.0,
+                subOscLevel: (raw.sw1 & 0x20) ? patch.subOsc : 0.0,
+                subOsc: (raw.sw1 & 0x20) ? patch.subOsc : 0.0,
                 sawOn: (raw.sw1 & 0x08) ? 1.0 : 0.0,
                 pulseOn: (raw.sw1 & 0x10) ? 1.0 : 0.0,
                 chorus1: 0.0,
@@ -61,22 +65,18 @@
                 pwmMode: (raw.sw1 & 0x80) ? 0.5 : 0.0,
                 vcfPolarity: (raw.sw2 & 0x02) ? 1.0 : 0.0,
                 vcaMode: (raw.sw2 & 0x01) ? 1.0 : 0.0
-            };
-        }
+              }
+            : {
+                sawOn: (raw.sw1 & 0x10) ? 1.0 : 0.0,
+                pulseOn: (raw.sw1 & 0x08) ? 1.0 : 0.0,
+                chorus1: ((raw.sw1 & 0x20) === 0 && (raw.sw1 & 0x40)) ? 1.0 : 0.0,
+                chorus2: ((raw.sw1 & 0x20) === 0 && !(raw.sw1 & 0x40)) ? 1.0 : 0.0,
+                pwmMode: (raw.sw2 & 0x01) ? 0.5 : 0.0,
+                vcfPolarity: (raw.sw2 & 0x02) ? 1.0 : 0.0,
+                vcaMode: (raw.sw2 & 0x04) ? 1.0 : 0.0
+              };
 
-        // Mismo reparto que JunoProtocol::decodeSW1/SW2. El bit 0 de SW2 es
-        // PWM MODE (no chorus): el chorus vive en SW1 (enable activo a 0,
-        // bit 6 = modo I).
-        return {
-            ...patch,
-            sawOn: (raw.sw1 & 0x10) ? 1.0 : 0.0,
-            pulseOn: (raw.sw1 & 0x08) ? 1.0 : 0.0,
-            chorus1: ((raw.sw1 & 0x20) === 0 && (raw.sw1 & 0x40)) ? 1.0 : 0.0,
-            chorus2: ((raw.sw1 & 0x20) === 0 && !(raw.sw1 & 0x40)) ? 1.0 : 0.0,
-            pwmMode: (raw.sw2 & 0x01) ? 0.5 : 0.0,
-            vcfPolarity: (raw.sw2 & 0x02) ? 1.0 : 0.0,
-            vcaMode: (raw.sw2 & 0x04) ? 1.0 : 0.0
-        };
+        return { ...patch, ...switches };
     }
 
     const juno106PatchesRaw = [
@@ -221,9 +221,12 @@
     // tiene la parada ENV: si llega un valor heredado de un patch del 60/6 se
     // recorta a MAN. La traduccion a 0/1/2 para el motor vive en dsp-processor.js,
     // que es el unico punto que llama a wasm_set_parameter.
+    // El "el 106 no tiene ENV" NO se repite aqui: lo publica el motor en
+    // initData.pwm (PwmModelRules.h) y bridge-core.js lo deja en `pwmRules`.
+    // Este fichero carga antes, pero solo se consulta al llamar, no al cargar.
     function clampPwmModeForModel(value) {
         let normalized = Math.max(0.0, Math.min(1.0, Number(value) || 0));
-        if (state.currentModel === 1 && normalized > 0.75) normalized = 0.5;
+        if (!pwmRules.envAllowed && normalized > 0.75) normalized = 0.5;
         return normalized;
     }
 

@@ -176,10 +176,6 @@ function handleSubLevelTableClick(type) {
     }
 }
 
-// clearCustomTable(key) vive en el bloque CUSTOM TABLE STATUS de mas abajo: los
-// botones CLEAR de modals.js lo llaman directo, sin pasar por los handlers de
-// import/export.
-
 // --- TABLE IMPORT LISTENERS ---
 // El perfil completo responde con `onCalibrationImport` (codigo, tabla e
 // indice) y cada tabla con `on*TableImport` (bool). Las dos respuestas dejan

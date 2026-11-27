@@ -2,17 +2,10 @@
 #include "../../Core/ABDSimpleJuno106AudioProcessor.h"
 #include "../../Core/CalibrationSettings.h"
 #include "../../Core/ServiceModeManager.h"
-#include "CalibrationBridgeAction.h"
+#include "CalibrationBridgeDispatch.h"
 
 namespace
 {
-
-juce::var reprKey(juce::String key)
-{
-    juce::DynamicObject::Ptr obj = new juce::DynamicObject();
-    obj->setProperty("table", key);
-    return juce::var(obj.get());
-}
 
 juce::String describeImport(const Cal::ProfileImportResult& result)
 {
@@ -51,23 +44,12 @@ namespace BridgeService
 
 juce::var calibrationRecoveryStatus(ABDSimpleJuno106AudioProcessor& audioProcessor)
 {
-    juce::DynamicObject::Ptr obj = new juce::DynamicObject();
-    obj->setProperty("pending",
-                     audioProcessor.getCalibrationSettings().hasUnreadableProfile());
-    return juce::var(obj.get());
+    return calibrationRecoveryStatusPayload(audioProcessor.getCalibrationSettings());
 }
 
 juce::var calibrationTableState(ABDSimpleJuno106AudioProcessor& audioProcessor)
 {
-    auto& cal = audioProcessor.getCalibrationSettings();
-
-    juce::DynamicObject::Ptr obj = new juce::DynamicObject();
-    obj->setProperty("dacHz", cal.hasCustomDacTable);
-    obj->setProperty("vcaGain", cal.hasCustomVcaTable);
-    obj->setProperty("lfoSpeed", cal.hasCustomLfoSpeedTable);
-    obj->setProperty("lfoRamp", cal.hasCustomLfoRampTable);
-    obj->setProperty("subLevel", cal.hasCustomSubLevelTable);
-    return juce::var(obj.get());
+    return calibrationTableStatePayload(audioProcessor.getCalibrationSettings());
 }
 
 void serviceAction(
@@ -85,75 +67,40 @@ void serviceAction(
             juce::String action = obj->getProperty("action").toString();
             auto& smm           = audioProcessor.getServiceModeManager();
 
-            // La recuperacion del perfil se atiende antes de la cadena: la
-            // funcion reconoce el nombre de la accion y despacha su evento.
-            if (handleAcceptRecoveredProfile(action,
-                                             audioProcessor.getCalibrationSettings(),
-                                             dispatchToJS))
+            // La tabla es la unica fuente de los nombres: se busca la accion y
+            // no se compara la cadena en cada rama. Las acciones que solo
+            // necesitan la calibracion se despachan ya; las que necesitan el
+            // processor vuelven false y las sigue atendiendo esta funcion.
+            const auto* entry = findCalibrationAction(action);
+            const CalibrationActionId act =
+                entry != nullptr ? entry->id : CalibrationActionId::none;
+
+            if (handleCalibrationAction(act, *obj,
+                                        audioProcessor.getCalibrationSettings(),
+                                        dispatchToJS))
             {
                 completion({});
                 return;
             }
 
-            if (action == "testVoice")
+            if (act == CalibrationActionId::testVoice)
                 smm.setVoiceSolo((int)obj->getProperty("voice"));
-            else if (action == "stopVoiceTest")
+            else if (act == CalibrationActionId::stopVoiceTest)
                 smm.clearVoiceSolo();
-            else if (action == "sweepVCF")
+            else if (act == CalibrationActionId::sweepVCF)
                 smm.startVCFSweep();
-            else if (action == "playTestScale")
+            else if (act == CalibrationActionId::playTestScale)
             {
                 if (smm.isTestScaleActive())
                     smm.stopAllTests();
                 else
                     smm.startTestScale();
             }
-            else if (action == "resetToFactory")
-                audioProcessor.getCalibrationSettings().resetToDefaults();
-            else if (action == "hardResetToProfile")
+            else if (act == CalibrationActionId::onTestScaleState)
             {
-                int profile = (int)obj->getProperty("profile");
-                audioProcessor.getCalibrationSettings().hardResetToProfile(profile);
+                dispatchToJS("onTestScaleState", juce::var(smm.isTestScaleActive()));
             }
-            else if (action == "resetParam")
-                audioProcessor.getCalibrationSettings().resetParam(obj->getProperty("id").toString().toStdString());
-            else if (action == "resetCategory")
-                audioProcessor.getCalibrationSettings().resetCategory(obj->getProperty("category").toString().toStdString());
-            else if (action == "calibrationRecoveryStatus")
-            {
-                dispatchToJS("onCalibrationRecoveryStatus",
-                             calibrationRecoveryStatus(audioProcessor));
-            }
-            else if (action == "calibrationTableState")
-            {
-                dispatchToJS("onCustomTableState", calibrationTableState(audioProcessor));
-            }
-            else if (action == "clearCustomDacTable")
-            {
-                audioProcessor.getCalibrationSettings().clearCustomDacTable();
-                dispatchToJS("onCustomTableCleared", juce::var(reprKey("dacHz")));
-            }
-            else if (action == "clearCustomVcaTable")
-            {
-                audioProcessor.getCalibrationSettings().clearCustomVcaTable();
-                dispatchToJS("onCustomTableCleared", juce::var(reprKey("vcaGain")));
-            }
-            else if (action == "clearCustomLfoSpeedTable")
-            {
-                audioProcessor.getCalibrationSettings().clearCustomLfoSpeedTable();
-                dispatchToJS("onCustomTableCleared", juce::var(reprKey("lfoSpeed")));
-            }
-            else if (action == "clearCustomLfoRampTable")
-            {
-                audioProcessor.getCalibrationSettings().clearCustomLfoRampTable();
-                dispatchToJS("onCustomTableCleared", juce::var(reprKey("lfoRamp")));
-            }
-            else if (action == "clearCustomSubLevelTable")
-            {
-                audioProcessor.getCalibrationSettings().clearCustomSubLevelTable();
-                dispatchToJS("onCustomTableCleared", juce::var(reprKey("subLevel")));
-            }
-            else if (action == "exportCalibration")
+            else if (act == CalibrationActionId::exportCalibration)
             {
                 fileChooser = std::make_unique<juce::FileChooser>("Export Calibration JSON",
                                                                   juce::File::getSpecialLocation(juce::File::userHomeDirectory),
@@ -170,7 +117,7 @@ void serviceAction(
                                              }
                                          });
             }
-            else if (action == "importCalibration")
+            else if (act == CalibrationActionId::importCalibration)
             {
                 fileChooser = std::make_unique<juce::FileChooser>("Import Calibration JSON",
                                                                   juce::File::getSpecialLocation(juce::File::userHomeDirectory),
@@ -192,24 +139,29 @@ void serviceAction(
                                              }
                                          });
             }
-            else if (action == "hpfCycle")
+            else if (act == CalibrationActionId::hpfCycle)
             {
                 smm.startHpfCycle();
             }
-            else if (action == "chorusCycle")
+            else if (act == CalibrationActionId::chorusCycle)
             {
                 smm.startChorusCycle();
             }
-            else if (action == "autoTuneVCF")
+            else if (act == CalibrationActionId::autoTuneVCF)
             {
                 smm.startAutoVcfTune();
             }
-            else if (action == "toggleRecord")
+            else if (act == CalibrationActionId::toggleRecord)
             {
                 audioProcessor.toggleRecording();
             }
+            // Dispatch recording state to UI
+            else if (act == CalibrationActionId::onRecordingState)
+            {
+                dispatchToJS("onRecordingState", juce::var(audioProcessor.isRecording()));
+            }
             // DAC Hz Table CSV import/export
-            else if (action == "importDacTable")
+            else if (act == CalibrationActionId::importDacTable)
             {
                 fileChooser = std::make_unique<juce::FileChooser>("Import DAC Hz Table (.csv)...",
                                                                   juce::File::getSpecialLocation(juce::File::userDocumentsDirectory), "*.csv");
@@ -223,7 +175,7 @@ void serviceAction(
                                              }
                                          });
             }
-            else if (action == "exportDacTable")
+            else if (act == CalibrationActionId::exportDacTable)
             {
                 fileChooser = std::make_unique<juce::FileChooser>("Export DAC Hz Table (.csv)...",
                                                                   juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("J106DACHzTable.csv"), "*.csv");
@@ -237,7 +189,7 @@ void serviceAction(
                                              }
                                          });
             }
-            else if (action == "importVcaTable")
+            else if (act == CalibrationActionId::importVcaTable)
             {
                 fileChooser = std::make_unique<juce::FileChooser>("Import VCA Gain Table (.csv)...",
                                                                   juce::File::getSpecialLocation(juce::File::userDocumentsDirectory), "*.csv");
@@ -251,7 +203,7 @@ void serviceAction(
                                              }
                                          });
             }
-            else if (action == "exportVcaTable")
+            else if (act == CalibrationActionId::exportVcaTable)
             {
                 fileChooser = std::make_unique<juce::FileChooser>("Export VCA Gain Table (.csv)...",
                                                                   juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("J106VCAGainTable.csv"), "*.csv");
@@ -265,7 +217,7 @@ void serviceAction(
                                              }
                                          });
             }
-            else if (action == "importLfoSpeedTable")
+            else if (act == CalibrationActionId::importLfoSpeedTable)
             {
                 fileChooser = std::make_unique<juce::FileChooser>("Import LFO Speed Table (.csv)...",
                                                                   juce::File::getSpecialLocation(juce::File::userDocumentsDirectory), "*.csv");
@@ -279,7 +231,7 @@ void serviceAction(
                                              }
                                          });
             }
-            else if (action == "exportLfoSpeedTable")
+            else if (act == CalibrationActionId::exportLfoSpeedTable)
             {
                 fileChooser = std::make_unique<juce::FileChooser>("Export LFO Speed Table (.csv)...",
                                                                   juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("J106LFOSpeedTable.csv"), "*.csv");
@@ -293,7 +245,7 @@ void serviceAction(
                                              }
                                          });
             }
-            else if (action == "importLfoRampTable")
+            else if (act == CalibrationActionId::importLfoRampTable)
             {
                 fileChooser = std::make_unique<juce::FileChooser>("Import LFO Ramp Table (.csv)...",
                                                                   juce::File::getSpecialLocation(juce::File::userDocumentsDirectory), "*.csv");
@@ -307,7 +259,7 @@ void serviceAction(
                                              }
                                          });
             }
-            else if (action == "exportLfoRampTable")
+            else if (act == CalibrationActionId::exportLfoRampTable)
             {
                 fileChooser = std::make_unique<juce::FileChooser>("Export LFO Ramp Table (.csv)...",
                                                                   juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("J106LFORampTable.csv"), "*.csv");
@@ -321,7 +273,7 @@ void serviceAction(
                                              }
                                          });
             }
-            else if (action == "importSubLevelTable")
+            else if (act == CalibrationActionId::importSubLevelTable)
             {
                 fileChooser = std::make_unique<juce::FileChooser>("Import Sub Level Table (.csv)...",
                                                                   juce::File::getSpecialLocation(juce::File::userDocumentsDirectory), "*.csv");
@@ -335,7 +287,7 @@ void serviceAction(
                                              }
                                          });
             }
-            else if (action == "exportSubLevelTable")
+            else if (act == CalibrationActionId::exportSubLevelTable)
             {
                 fileChooser = std::make_unique<juce::FileChooser>("Export Sub Level Table (.csv)...",
                                                                   juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("J106SubLevelTable.csv"), "*.csv");

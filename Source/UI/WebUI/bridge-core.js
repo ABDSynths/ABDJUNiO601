@@ -17,6 +17,9 @@ let targetPatch = 1;
 let memoryProtectActive = false;
 let globalUserName = "ABD USER";
 let paramValuesCache = {};
+// Reglas PWM del build. Las manda el motor en initData.pwm (PwmModelRules.h);
+// este default solo cubre el shim del navegador, que no tiene bridge nativo.
+let pwmRules = { stops: 3, envAllowed: true, inverted: true, defaultMode: 0 };
 let delaySyncBPM = 120;  // Last known DAW BPM for delay sync display
 
 // Shared sync division names (matches JunoTapeEcho::kDivBeats)
@@ -260,6 +263,10 @@ function initApp() {
     if (initData) {
         if (initData.productName) currentProductName = unwrapInitValue(initData.productName);
         if (initData.targetModel !== undefined) currentTargetModel = normalizeModelId(initData.targetModel);
+        const pwmInit = unwrapInitValue(initData.pwm);
+        if (pwmInit && typeof pwmInit === 'object') {
+            pwmRules = Object.assign({}, pwmRules, pwmInit);
+        }
     }
 
     function getModelSpecLabel(model) {
@@ -282,7 +289,6 @@ function initApp() {
         const isJ60 = (model === MODEL.J60);
         const isJ6 = (model === MODEL.J6);
         const isClassic = isJ60 || isJ6;
-        const hasChorus = isSuperSix || isJ106;
         
         // Update model spec label in top bar
         const specEl = document.getElementById('active-model-spec');
@@ -306,13 +312,13 @@ function initApp() {
         // del 60/6 para que no quede una parada invalida en el motor.
         const pwmSwitch = document.querySelector('.sw-unit[data-param="pwmMode"]');
         if (pwmSwitch) {
-            pwmSwitch.setAttribute('data-pwm-stops', isJ106 ? '2' : '3');
+            pwmSwitch.setAttribute('data-pwm-stops', String(pwmRules.stops));
             const envLabel = pwmSwitch.querySelector('.sw-lbl.env');
-            if (envLabel) envLabel.classList.toggle('hidden', isJ106);
+            if (envLabel) envLabel.classList.toggle('hidden', !pwmRules.envAllowed);
 
             const cachedPwmMode = unwrapInitValue(paramValuesCache['pwmMode']);
             const pwmMode = (cachedPwmMode !== undefined)
-                ? ((isJ106 && cachedPwmMode > 0.75) ? 0.5 : cachedPwmMode)
+                ? ((!pwmRules.envAllowed && cachedPwmMode > 0.75) ? 0.5 : cachedPwmMode)
                 : 0.0;
             if (cachedPwmMode !== undefined && pwmMode !== cachedPwmMode) {
                 paramValuesCache['pwmMode'] = pwmMode;
@@ -328,9 +334,10 @@ function initApp() {
             }
         }
 
-        // CHORUS section: visible en Super Six y J106.
+        // CHORUS section: los cuatro modelos tienen chorus; el 60 y el 6 no
+        // guardan el estado en el patch DCB, pero el efecto sigue disponible.
         const chorusSection = document.getElementById('chorus');
-        if (chorusSection) chorusSection.classList.toggle('hidden', !hasChorus);
+        if (chorusSection) chorusSection.classList.remove('hidden');
         
         // VCF Polarity: se oculta en J60/J6 por la configuracion de UI actual.
         // Tambien se oculta el wrapper .ctrl-group.center para no dejar hueco.
@@ -373,10 +380,10 @@ function initApp() {
             }
         }
         
-        // Engine row 2: when chorus is hidden (J-60, J-6), env module needs no right border
-        // since it becomes the last element in the row
+        // El chorus ya no se oculta en ningun modelo; el env conserva su borde
+        // derecho y se limpia cualquier valor inline dejado por una visita previa.
         const envModule = document.getElementById('env');
-        if (envModule) envModule.style.borderRight = hasChorus ? '' : 'none';
+        if (envModule) envModule.style.borderRight = '';
         
         // Force numVoices to 6 (CLASSIC) for single-model builds
         // Only call setCalibrationParam when value differs to avoid redundant saves
@@ -700,6 +707,7 @@ function initApp() {
         setupKeyboard();
         setupMenus();
         setupOctaveButtons();
+        if (typeof setupLfoExtended === 'function') setupLfoExtended();
     } catch (e) {
         console.error('[JUNiO] Error during UI setup:', e);
     }

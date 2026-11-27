@@ -7,6 +7,16 @@
 
 import createABDJUNiO601 from '../wasm/abdjunio601_wasm.js';
 
+// La UI y el cache usan valores normalizados para los parametros de tres
+// posiciones; el motor espera indices enteros. Esta es la unica frontera donde
+// se traducen (pwmMode 0=LFO/1=MAN/2=ENV; dcoRange 0=16'/1=8'/2=4';
+// hpfFreq/hpfCutoff 0..3).
+function toEngineParamValue(paramId, value) {
+    if (paramId === 'pwmMode' || paramId === 'dcoRange') return Math.round(value * 2);
+    if (paramId === 'hpfFreq' || paramId === 'hpfCutoff') return Math.round(value * 3);
+    return value;
+}
+
 // Global Polyfills for AudioWorklet scope (Chrome AudioWorkletGlobalScope polyfills)
 if (typeof globalThis.WorkerGlobalScope === 'undefined') {
     globalThis.WorkerGlobalScope = true;
@@ -26,6 +36,7 @@ class ABDJUNiO601WasmProcessor extends AudioWorkletProcessor {
         this.wasmModule = null;
         this.dsp = null;
         this.sampleRate = options.processorOptions?.sampleRate || 44100;
+        this.model = options.processorOptions?.model ?? 0;
         this.blockSize = 128;
 
         this.bufferPtr = 0;
@@ -51,7 +62,7 @@ class ABDJUNiO601WasmProcessor extends AudioWorkletProcessor {
                 panic: module.cwrap('wasm_panic', 'void', [])
             };
 
-            this.dsp.init(this.sampleRate, this.blockSize, 0);
+            this.dsp.init(this.sampleRate, this.blockSize, this.model);
 
             const numBytes = this.blockSize * 2 * 4; // Stereo float32
             const mallocFn = module._malloc || (module.cwrap ? module.cwrap('malloc', 'number', ['number']) : null);
@@ -84,17 +95,18 @@ class ABDJUNiO601WasmProcessor extends AudioWorkletProcessor {
                 this.dsp.noteOff(1, data.note, 0);
                 break;
             case 'set_param':
-                this.dsp.setParameter(data.paramId, data.value);
+                this.dsp.setParameter(data.paramId, toEngineParamValue(data.paramId, data.value));
                 break;
             case 'set_params':
                 if (data.params) {
                     Object.keys(data.params).forEach(k => {
-                        this.dsp.setParameter(k, data.params[k]);
+                        this.dsp.setParameter(k, toEngineParamValue(k, data.params[k]));
                     });
                 }
                 break;
             case 'set_model':
-                this.dsp.setModel(data.model || 0);
+                this.model = data.model || 0;
+                this.dsp.setModel(this.model);
                 break;
             case 'panic':
                 this.dsp.panic();

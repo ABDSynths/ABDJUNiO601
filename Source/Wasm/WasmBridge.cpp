@@ -15,19 +15,19 @@
  */
 #include "WasmBridge.h"
 #include "../Core/JunoEngine.h"
-#include "../Core/SynthParams.h"
 #include "../Core/JunoModelConfig.h"
 #include "../Core/JunoVoiceManager.h"
 #include "../Core/PerformanceState.h"
+#include "../Core/SynthParams.h"
 #include "../Synth/ChorusBBD.h"
+#include "../Synth/JunoADSR.h"
+#include "../Synth/JunoArpeggiator.h"
+#include "../Synth/JunoDCO.h"
+#include "../Synth/JunoHPF.h"
 #include "../Synth/JunoLFO.h"
 #include "../Synth/JunoTapeEcho.h"
-#include "../Synth/JunoArpeggiator.h"
-#include "../Synth/JunoVoice.h"
-#include "../Synth/JunoDCO.h"
-#include "../Synth/JunoADSR.h"
 #include "../Synth/JunoVCF.h"
-#include "../Synth/JunoHPF.h"
+#include "../Synth/JunoVoice.h"
 
 #include <cmath>
 #include <cstring>
@@ -64,109 +64,110 @@ static int getIntMap(const char* key, int fallback = 0)
 // ------------------------------------------------------------------
 static void syncParamsFromMap()
 {
-    gParams.numVoices      = (int)getMap("numVoices", 8.0f);
+    gParams.numVoices = (int)getMap("numVoices", 8.0f);
     if (gParams.numVoices <= 0) gParams.numVoices = 8;
 
-    gParams.dcoRange       = (int)getMap("dcoRange", 1.0f);
-    gParams.pwmAmount      = getMap("pwmAmount", 0.0f);
-    gParams.pwmMode        = (int)getMap("pwmMode", 0.0f);
-    gParams.sawOn          = getMap("sawOn", 1.0f) > 0.5f;
-    gParams.pulseOn        = getMap("pulseOn", 0.0f) > 0.5f;
-    gParams.subOscLevel    = getMap("subOscLevel", 0.0f);
-    gParams.noiseLevel     = getMap("noiseLevel", 0.0f);
-    gParams.lfoToDCO       = getMap("lfoToDCO", 0.0f);
+    gParams.dcoRange    = (int)getMap("dcoRange", 1.0f);
+    gParams.pwmAmount   = getMap("pwmAmount", 0.0f);
+    gParams.pwmMode     = (int)getMap("pwmMode", 0.0f);
+    gParams.sawOn       = getMap("sawOn", 1.0f) > 0.5f;
+    gParams.pulseOn     = getMap("pulseOn", 0.0f) > 0.5f;
+    gParams.subOscLevel = getMap("subOscLevel", 0.0f);
+    gParams.noiseLevel  = getMap("noiseLevel", 0.0f);
+    gParams.lfoToDCO    = getMap("lfoToDCO", 0.0f);
 
-    gParams.vcfFreq        = getMap("vcfFreq", 1.0f);
-    gParams.resonance      = getMap("resonance", 0.0f);
-    gParams.envAmount      = getMap("envAmount", 0.5f);
-    gParams.kybdTracking   = getMap("vcfKeyTrack", 0.0f);
-    gParams.lfoToVCF       = getMap("lfoToVCF", 0.0f);
+    gParams.vcfFreq      = getMap("vcfFreq", 1.0f);
+    gParams.resonance    = getMap("resonance", 0.0f);
+    gParams.envAmount    = getMap("envAmount", 0.5f);
+    gParams.kybdTracking = getMap("vcfKeyTrack", 0.0f);
+    gParams.lfoToVCF     = getMap("lfoToVCF", 0.0f);
 
-    gParams.attack         = getMap("attack", 0.01f);
-    gParams.decay          = getMap("decay", 0.3f);
-    gParams.sustain        = getMap("sustain", 0.7f);
-    gParams.release        = getMap("release", 0.5f);
+    gParams.attack  = getMap("attack", 0.01f);
+    gParams.decay   = getMap("decay", 0.3f);
+    gParams.sustain = getMap("sustain", 0.7f);
+    gParams.release = getMap("release", 0.5f);
 
-    gParams.masterVolume   = getMap("masterVolume", 1.0f);
-    gParams.vcaLevel       = getMap("vcaLevel", 0.8f);
+    gParams.masterVolume = getMap("masterVolume", 1.0f);
+    gParams.vcaLevel     = getMap("vcaLevel", 0.8f);
 
-    gParams.lfoRate        = getMap("lfoRate", 0.5f);
-    gParams.lfoDelay       = getMap("lfoDelay", 0.0f);
+    gParams.lfoRate  = getMap("lfoRate", 0.5f);
+    gParams.lfoDelay = getMap("lfoDelay", 0.0f);
 
-    gParams.chorus1        = getMap("chorus1", 0.0f) > 0.5f;
-    gParams.chorus2        = getMap("chorus2", 0.0f) > 0.5f;
-    gParams.chorusMode     = (int)getMap("chorusMode", 0.0f);
+    gParams.chorus1    = getMap("chorus1", 0.0f) > 0.5f;
+    gParams.chorus2    = getMap("chorus2", 0.0f) > 0.5f;
+    gParams.chorusMode = (int)getMap("chorusMode", 0.0f);
 
-    gParams.vcaMode        = (int)getMap("vcaMode", 1.0f);
-    gParams.polyMode       = (int)std::lround(getMap("polyMode", 0.0f) * 2.0f) + 1;
+    gParams.vcaMode  = (int)getMap("vcaMode", 1.0f);
+    gParams.polyMode = (int)std::lround(getMap("polyMode", 0.0f) * 2.0f) + 1;
 
     gParams.portamentoOn   = getMap("portamentoOn", 0.0f) > 0.5f;
     gParams.portamentoTime = getMap("portamentoTime", 0.2f);
     gParams.benderValue    = getMap("bender", 0.0f);
 
-    gParams.hpfFreq        = (int)getMap("hpfFreq", getMap("hpfCutoff", 0.0f));
+    gParams.hpfFreq = (int)getMap("hpfFreq", getMap("hpfCutoff", 0.0f));
 
     // Dynamic model routing per component
     // JS sends 0.0 (J6), 0.5 (J60), 1.0 (J106) normalized values.
     // C++ expects int 0/1/2 — multiply by 2 and round to match native APVTS.
-    gParams.modelDCO       = (int)std::lround(getMap("modelDCO", 1.0f) * 2.0f);
-    gParams.modelHPF       = (int)std::lround(getMap("modelHPF", 1.0f) * 2.0f);
-    gParams.modelVCF       = (int)std::lround(getMap("modelVCF", 1.0f) * 2.0f);
-    gParams.modelADSR      = (int)std::lround(getMap("modelADSR", 1.0f) * 2.0f);
-    gParams.modelChorus    = (int)std::lround(getMap("modelChorus", 1.0f) * 2.0f);
-    gParams.modelPoly      = (int)std::lround(getMap("modelPoly", 1.0f) * 2.0f);
-    gParams.modelArp       = (int)std::lround(getMap("modelArp", 1.0f) * 2.0f);
-    gParams.modelPorta     = (int)std::lround(getMap("modelPorta", 1.0f) * 2.0f);
-    gParams.modelUnison    = (int)std::lround(getMap("modelUnison", 1.0f) * 2.0f);
+    gParams.modelDCO    = (int)std::lround(getMap("modelDCO", 1.0f) * 2.0f);
+    gParams.modelHPF    = (int)std::lround(getMap("modelHPF", 1.0f) * 2.0f);
+    gParams.modelVCF    = (int)std::lround(getMap("modelVCF", 1.0f) * 2.0f);
+    gParams.modelADSR   = (int)std::lround(getMap("modelADSR", 1.0f) * 2.0f);
+    gParams.modelChorus = (int)std::lround(getMap("modelChorus", 1.0f) * 2.0f);
+    gParams.modelPoly   = (int)std::lround(getMap("modelPoly", 1.0f) * 2.0f);
+    gParams.modelArp    = (int)std::lround(getMap("modelArp", 1.0f) * 2.0f);
+    gParams.modelPorta  = (int)std::lround(getMap("modelPorta", 1.0f) * 2.0f);
+    gParams.modelUnison = (int)std::lround(getMap("modelUnison", 1.0f) * 2.0f);
 
     // Tape Echo / Delay FX (SuperSix Engine)
-    gParams.delayEnabled     = getMap("delayEnabled", 0.0f) > 0.5f;
-    gParams.delaySetting     = (int)std::lround(getMap("delaySetting", 0.0f) * 11.0f);
-    gParams.delayRepeatRate  = getMap("delayRepeatRate", 0.5f);
-    gParams.delayIntensity   = getMap("delayIntensity", 0.5f);
-    gParams.delayBass        = getMap("delayBass", 0.5f);
-    gParams.delayTreble      = getMap("delayTreble", 0.5f);
-    gParams.delayReverbVol   = getMap("delayReverbVol", 0.5f);
-    gParams.delayEchoVol     = getMap("delayEchoVol", 0.5f);
-    gParams.delayEchoCancel  = getMap("delayEchoCancel", 0.0f) > 0.5f;
-    gParams.delaySyncEnabled = getMap("delaySyncEnabled", 0.0f) > 0.5f;
-    gParams.delaySyncDivision= (int)std::lround(getMap("delaySyncDivision", 0.25f) * 8.0f);
-    gParams.delayReverbType  = (int)std::lround(getMap("delayReverbType", 0.0f) * 2.0f);
-    gParams.delayWowFlutter  = getMap("delayWowFlutter", 0.5f);
-    gParams.delayReverbDecay = getMap("delayReverbDecay", 0.5f);
-    gParams.delayEchoIsolator= getMap("delayEchoIsolator", 0.5f);
+    gParams.delayEnabled      = getMap("delayEnabled", 0.0f) > 0.5f;
+    gParams.delaySetting      = (int)std::lround(getMap("delaySetting", 0.0f) * 11.0f);
+    gParams.delayRepeatRate   = getMap("delayRepeatRate", 0.5f);
+    gParams.delayIntensity    = getMap("delayIntensity", 0.5f);
+    gParams.delayBass         = getMap("delayBass", 0.5f);
+    gParams.delayTreble       = getMap("delayTreble", 0.5f);
+    gParams.delayReverbVol    = getMap("delayReverbVol", 0.5f);
+    gParams.delayEchoVol      = getMap("delayEchoVol", 0.5f);
+    gParams.delayEchoCancel   = getMap("delayEchoCancel", 0.0f) > 0.5f;
+    gParams.delaySyncEnabled  = getMap("delaySyncEnabled", 0.0f) > 0.5f;
+    gParams.delaySyncDivision = (int)std::lround(getMap("delaySyncDivision", 0.25f) * 8.0f);
+    gParams.delayReverbType   = (int)std::lround(getMap("delayReverbType", 0.0f) * 2.0f);
+    gParams.delayWowFlutter   = getMap("delayWowFlutter", 0.5f);
+    gParams.delayReverbDecay  = getMap("delayReverbDecay", 0.5f);
+    gParams.delayEchoIsolator = getMap("delayEchoIsolator", 0.5f);
 
     // Arpeggiator Engine
-    gParams.arpEnabled       = getMap("arpEnabled", 0.0f) > 0.5f;
-    gParams.arpMode          = (int)getMap("arpMode", 0.0f);
-    gParams.arpRange         = (int)getMap("arpRange", 0.0f);
-    gParams.arpRate          = getMap("arpRate", 0.5f);
-    gParams.arpSync          = getMap("arpSync", 0.0f) > 0.5f;
-    gParams.arpDivision      = (int)getMap("arpDivision", 2.0f);
+    gParams.arpEnabled  = getMap("arpEnabled", 0.0f) > 0.5f;
+    gParams.arpMode     = (int)getMap("arpMode", 0.0f);
+    gParams.arpRange    = (int)getMap("arpRange", 0.0f);
+    gParams.arpRate     = getMap("arpRate", 0.5f);
+    gParams.arpSync     = getMap("arpSync", 0.0f) > 0.5f;
+    gParams.arpDivision = (int)getMap("arpDivision", 2.0f);
 
-    gParams.noiseFloorMul  = getMap("noiseFloor", 1.0f);
-    gParams.mainsRippleMul = getMap("mainsRipple", 1.0f);
-    gParams.masterNoise    = getMap("masterNoise", -80.0f);
+    gParams.noiseFloorMul    = getMap("noiseFloor", 1.0f);
+    gParams.mainsRippleMul   = getMap("mainsRipple", 1.0f);
+    gParams.masterNoise      = getMap("masterNoise", -80.0f);
     gParams.thermalIntensity = getMap("thermalIntensity", 1.5f);
-    gParams.thermalInertia = getMap("thermalInertia", 1024.0f);
+    gParams.thermalInertia   = getMap("thermalInertia", 1024.0f);
     gParams.thermalMigration = getMap("thermalMigration", 0.0005f);
 
-    gParams.unisonDetune   = getMap("detuningAmount", 0.5f);
+    gParams.unisonDetune = getMap("detuningAmount", 0.5f);
 }
 
 #include <cstdio>
 
 void wasm_init_engine(float sampleRate, int blockSize, int model)
 {
-    if (!gEngine) {
+    if (!gEngine)
+    {
         gEngine = new JunoEngine();
     }
     gEngine->setTargetModel(model);
-    
+
     // Force default Space Echo calibration
     JunoEngine::TapeEchoCal cal;
     gEngine->setTapeEchoCalibration(cal);
-    
+
     gEngine->prepare(static_cast<double>(sampleRate), blockSize);
 
     gParamMap.clear();
@@ -183,11 +184,16 @@ void wasm_process_audio(float* output, int numSamples, int lfoTrig)
 
     if (numSamples > 16384) numSamples = 16384;
 
-    float* channels[2] = { gOutputChannels[0], gOutputChannels[1] };
+    float* channels[2] = {gOutputChannels[0], gOutputChannels[1]};
     juce::AudioBuffer<float> buffer(channels, 2, numSamples);
     buffer.clear();
 
-    gEngine->process(gParams, buffer, numSamples, lfoTrig != 0);
+    // En el 106 `lfoTrig` es el pulsador; en el 6/60 es el switch AUTO/MAN.
+    const bool lfoFlag = lfoTrig != 0;
+    const bool isJ106  = gParams.modelDCO == 2;
+    gEngine->process(gParams, buffer, numSamples, isJ106 && lfoFlag,
+                     (!isJ106 && lfoFlag) ? abd::synth::LfoTriggerMode::kManual
+                                          : abd::synth::LfoTriggerMode::kAuto);
 
     // Flat contiguous non-interleaved copy (L L ... R R ...) for fast zero-copy JS subarray copies
     const float* srcL = buffer.getReadPointer(0);
