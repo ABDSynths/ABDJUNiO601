@@ -54,15 +54,10 @@ if defined SKIP_BUILD (
 
     if not exist "%BUILD_DIR%\CMakeCache.txt" (
         echo [CI] No hay cache de CMake; configurando...
-        "%CMAKE_PATH%" -S "%SCRIPT_DIR%." -B "%BUILD_DIR%" -G "%VS_GENERATOR%" -A x64 -DCMAKE_GENERATOR_INSTANCE="%VS_INSTANCE%" -DJUCE_PATH="%JUCE_PATH%"
+        call "%SCRIPT_DIR%scripts\build_env.bat" :ConfigureRetry "%SCRIPT_DIR%." "%BUILD_DIR%" "[CI] Configuracion fallida; reintentando con --fresh..."
         if !ERRORLEVEL! NEQ 0 (
-            echo [CI] Configuracion fallida; reintentando con --fresh...
-            if exist "%BUILD_DIR%\_juce" rmdir /s /q "%BUILD_DIR%\_juce"
-            "%CMAKE_PATH%" --fresh -S "%SCRIPT_DIR%." -B "%BUILD_DIR%" -G "%VS_GENERATOR%" -A x64 -DCMAKE_GENERATOR_INSTANCE="%VS_INSTANCE%" -DJUCE_PATH="%JUCE_PATH%"
-            if !ERRORLEVEL! NEQ 0 (
-                echo [CI] BUILD FAILED: CMake configure error
-                exit /b 1
-            )
+            echo [CI] BUILD FAILED: CMake configure error
+            exit /b 1
         )
     )
 

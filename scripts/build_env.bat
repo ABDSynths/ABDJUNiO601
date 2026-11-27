@@ -16,9 +16,18 @@ rem   JUCE_PATH     raiz de JUCE (con CMakeLists.txt y modules\)
 rem
 rem Uso:  call "%~dp0scripts\build_env.bat"
 rem       -> errorlevel 1 si no hay Visual Studio o CMake.
+rem       Tambien expone :ConfigureRetry, la configuracion de CMake con
+rem       reintento --fresh que usan todos los .bat de build.
 rem No usa setlocal a proposito: las variables deben sobrevivir a la llamada.
 rem ============================================================================
 
+rem Despacho: los .bat llaman a este fichero con el label como primer argumento
+rem porque 'call :label' no atraviesa ficheros.
+if /i not "%~1"==":ConfigureRetry" goto :DetectEnv
+shift
+goto :ConfigureRetry
+
+:DetectEnv
 rem ProgramFiles(x86) se expande a variables simples: el nombre con parentesis
 rem rompe el parseo de cualquier bloque if/for en el que se use directamente.
 set "PF=%ProgramFiles%"
@@ -34,6 +43,21 @@ if not defined VS_PATH (
     exit /b 1
 )
 set "VC_VARS=%VS_PATH%\VC\Auxiliary\Build\vcvarsall.bat"
+
+rem --- vswhere en PATH --------------------------------------------------------
+rem VsDevCmd.bat invoca 'vswhere.exe' sin ruta y sin buscar en el directorio
+rem actual (NoDefaultCurrentDirectoryInExePath). Con el Installer en PATH el
+rem aviso desaparece sin tocar los .bat de Microsoft; solo si no esta ya.
+set "VS_INSTALLER=%PF86%\Microsoft Visual Studio\Installer"
+set "PATH_HAS_INSTALLER="
+for %%P in ("%PATH:;=" "%") do if /i "%%~P"=="%VS_INSTALLER%" set "PATH_HAS_INSTALLER=1"
+if exist "%VS_INSTALLER%\vswhere.exe" if not defined PATH_HAS_INSTALLER set "PATH=%VS_INSTALLER%;%PATH%"
+set "PATH_HAS_INSTALLER="
+
+rem --- VSCMD_START_DIR ---------------------------------------------------------
+rem VsDevCmd.bat acaba con 'cd /d "%VSCMD_START_DIR%"' sin comprobar la ruta
+rem (vsdevcmd_end.bat): una carpeta borrada hace que cmd avise en cada vcvarsall.
+if defined VSCMD_START_DIR if not exist "%VSCMD_START_DIR%" set "VSCMD_START_DIR="
 
 rem El generador tiene que coincidir con la version instalada; si no, CMake
 rem aborta con "could not find specified instance of Visual Studio".
@@ -75,6 +99,38 @@ exit /b 0
 rem ============================================================================
 rem Subrutinas
 rem ============================================================================
+
+:ConfigureRetry
+rem CMake configure con reintento --fresh. %1 = -S, %2 = -B, %3 = aviso previo;
+rem las -D propias van en CMAKE_CONFIG_EXTRA (en variable, no como argumento,
+rem porque 'call' parte los argumentos por '='). Devuelve 0 si algun intento
+rem configura y, si fallan los dos, el codigo del ultimo.
+set "_CFG_SRC=%~1"
+set "_CFG_DIR=%~2"
+set "_CFG_WARN=%~3"
+
+"%CMAKE_PATH%" -S "%_CFG_SRC%" -B "%_CFG_DIR%" -G "%VS_GENERATOR%" -A x64 -DCMAKE_GENERATOR_INSTANCE="%VS_INSTANCE%" -DJUCE_PATH="%JUCE_PATH%" %CMAKE_CONFIG_EXTRA%
+if "%ERRORLEVEL%"=="0" goto :ConfigureRetryOk
+
+echo %_CFG_WARN%
+if exist "%_CFG_DIR%\_juce" rmdir /s /q "%_CFG_DIR%\_juce"
+"%CMAKE_PATH%" --fresh -S "%_CFG_SRC%" -B "%_CFG_DIR%" -G "%VS_GENERATOR%" -A x64 -DCMAKE_GENERATOR_INSTANCE="%VS_INSTANCE%" -DJUCE_PATH="%JUCE_PATH%" %CMAKE_CONFIG_EXTRA%
+if "%ERRORLEVEL%"=="0" goto :ConfigureRetryOk
+
+rem Se devuelve el codigo del ultimo intento, no un 1 fijo: los mensajes de error
+rem de los llamantes lo imprimen tal cual.
+set "_CFG_RC=%ERRORLEVEL%"
+set "_CFG_SRC="
+set "_CFG_DIR="
+set "_CFG_WARN="
+exit /b %_CFG_RC%
+
+:ConfigureRetryOk
+set "_CFG_RC="
+set "_CFG_SRC="
+set "_CFG_DIR="
+set "_CFG_WARN="
+exit /b 0
 
 :VsWhere
 for /f "usebackq delims=" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do (

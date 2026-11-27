@@ -34,15 +34,11 @@ if not exist %BUILD_DIR% mkdir %BUILD_DIR%
 
 echo.
 echo 1. Configurando proyecto (Native UI)...
-"%CMAKE_PATH%" -S . -B %BUILD_DIR% -G "%VS_GENERATOR%" -A x64 -DCMAKE_GENERATOR_INSTANCE="%VS_INSTANCE%" -DJUCE_PATH="%JUCE_PATH%" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBUILD_SHARED_LIBS=OFF -DUSE_NATIVE_UI=ON
+set "CMAKE_CONFIG_EXTRA=-DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBUILD_SHARED_LIBS=OFF -DUSE_NATIVE_UI=ON"
+call "%~dp0scripts\build_env.bat" :ConfigureRetry "." "%BUILD_DIR%" "[WARN] Configuracion fallida; reintentando con --fresh..."
 if !ERRORLEVEL! NEQ 0 (
-    echo [WARN] Configuracion fallida; reintentando con --fresh...
-    if exist "%BUILD_DIR%\_juce" rmdir /s /q "%BUILD_DIR%\_juce"
-    "%CMAKE_PATH%" --fresh -S . -B %BUILD_DIR% -G "%VS_GENERATOR%" -A x64 -DCMAKE_GENERATOR_INSTANCE="%VS_INSTANCE%" -DJUCE_PATH="%JUCE_PATH%" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBUILD_SHARED_LIBS=OFF -DUSE_NATIVE_UI=ON
-    if !ERRORLEVEL! NEQ 0 (
-        echo [ERROR] Error en la configuracion de CMake.
-        exit /b 1
-    )
+    echo [ERROR] Error en la configuracion de CMake.
+    exit /b 1
 )
 
 echo.

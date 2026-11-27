@@ -63,15 +63,11 @@ echo #define JUNO_BUILD_VERSION "%build_no%" > "Source/Core/BuildVersion.h"
 echo #define JUNO_BUILD_TIMESTAMP "%DATE% %TIME%" >> "Source/Core/BuildVersion.h"
 
 echo [INFO] Configuring...
-"%CMAKE_PATH%" -S . -B "%BUILD_DIR%" -G "%VS_GENERATOR%" -A x64 -DCMAKE_GENERATOR_INSTANCE="%VS_INSTANCE%" -DJUCE_PATH="%JUCE_PATH%" -DJUNO_TARGET_MODEL=%MODEL%
+set "CMAKE_CONFIG_EXTRA=-DJUNO_TARGET_MODEL=%MODEL%"
+call "%~dp0scripts\build_env.bat" :ConfigureRetry "." "%BUILD_DIR%" "[WARN] Configuracion fallida (cache de otra instalacion de VS?). Reintentando con --fresh..."
 if !ERRORLEVEL! NEQ 0 (
-    echo [WARN] Configuracion fallida ^(cache de otra instalacion de VS?^). Reintentando con --fresh...
-    if exist "%BUILD_DIR%\_juce" rmdir /s /q "%BUILD_DIR%\_juce"
-    "%CMAKE_PATH%" --fresh -S . -B "%BUILD_DIR%" -G "%VS_GENERATOR%" -A x64 -DCMAKE_GENERATOR_INSTANCE="%VS_INSTANCE%" -DJUCE_PATH="%JUCE_PATH%" -DJUNO_TARGET_MODEL=%MODEL%
-    if !ERRORLEVEL! NEQ 0 (
-        echo [ERROR] CMake configuration failed with code !ERRORLEVEL!
-        goto error
-    )
+    echo [ERROR] CMake configuration failed with code !ERRORLEVEL!
+    goto error
 )
 
 echo [INFO] Building standalone...

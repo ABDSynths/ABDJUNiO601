@@ -119,6 +119,8 @@ juce_add_plugin(ABDSimpleJuno106
     FORMATS ${PLUGIN_FORMATS}
     PRODUCT_NAME "${PRODUCT_DISPLAY_NAME}"
     NEEDS_WEBVIEW2 TRUE
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/icon_big.png"
+    ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/Resources/icon_small.png"
 )
 
 # --- moduleinfo.json valido ---
@@ -175,7 +177,7 @@ target_sources(ABDSimpleJuno106 PRIVATE
     Source/UI/WebView/BridgeActions.h
     Source/UI/WebView/BridgeImport.h
     Source/UI/WebView/BridgeService.h
-    Source/UI/WebView/CalibrationBridgeAction.h
+    Source/UI/WebView/CalibrationBridgeDispatch.h
     Source/UI/WebView/BridgeMenu.h
 
     Source/Synth/JunoADSR.h
@@ -198,6 +200,7 @@ if(NOT BUILD_HEADLESS)
         Source/UI/WebView/BridgeActions.cpp
         Source/UI/WebView/BridgeImport.cpp
         Source/UI/WebView/BridgeService.cpp
+        Source/UI/WebView/CalibrationBridgeDispatch.cpp
         Source/UI/WebView/BridgeMenu.cpp
         
         Source/UI/JunoBender.h
@@ -242,6 +245,8 @@ juce_add_binary_data(ABDSimpleJuno106_WebUI SOURCES
     Source/UI/WebUI/style.css
     Source/UI/WebUI/service.css
     Source/UI/WebUI/browser.css
+    Source/UI/WebUI/favicon.ico
+    Source/UI/WebUI/icon.png
     Source/UI/WebUI/fondo.png
     Source/UI/WebUI/interior.jpg
     Source/UI/WebUI/interior_2.jpg
@@ -436,11 +441,13 @@ target_sources(JunoUnitTests PRIVATE
     Source/Core/Tests/CalibrationMigrationTests.cpp
     Source/Core/Tests/CalibrationTablesTests.cpp
     Source/Core/Tests/CalibrationBridgeTests.cpp
+    Source/UI/WebView/CalibrationBridgeDispatch.cpp
     Source/Core/Tests/FixturePolicyTests.cpp
     Source/Core/Tests/StrictCsvTests.cpp
     Source/Core/Tests/BaselineCoverageTests.cpp
     Source/Core/Tests/BaselineManifestTests.cpp
     Source/Core/Tests/ParameterEffectTests.cpp
+    Source/Core/Tests/ArpeggiatorFidelityTests.cpp
     Source/Synth/JunoTapeEcho.cpp
     Source/Synth/JunoDCO.cpp
     Source/Synth/JunoADSR.cpp
@@ -487,7 +494,76 @@ target_include_directories(JunoUnitTests PRIVATE
     Source/Synth
     "${CMAKE_CURRENT_BINARY_DIR}/JunoUnitTests_artefacts/JuceLibraryCode"
 )
-juce_generate_juce_header(JunoUnitTests)
+
+# El target de pruebas tambien necesita ejercitar la rama de modelo de
+# `loadFromPath` (rechazo en builds de un solo modelo). Se expone mediante
+# macros propias para no arrastrar COMPILING_JUNO* a SynthParams ni cambiar
+# el comportamiento del plugin: en Super Six (modelo 0) no se define nada y
+# las pruebas quedan en modo hibrido, como antes.
+if(JUNO_TARGET_MODEL EQUAL 1)
+    target_compile_definitions(JunoUnitTests PRIVATE JUNO_TEST_SINGLE_MODEL=1 JUNO_TEST_MODEL=1)
+elseif(JUNO_TARGET_MODEL EQUAL 2)
+    target_compile_definitions(JunoUnitTests PRIVATE JUNO_TEST_SINGLE_MODEL=1 JUNO_TEST_MODEL=2)
+elseif(JUNO_TARGET_MODEL EQUAL 3)
+    target_compile_definitions(JunoUnitTests PRIVATE JUNO_TEST_SINGLE_MODEL=1 JUNO_TEST_MODEL=3)
+endif()
+
+# --- Sello de build de JunoUnitTests ---
+# Genera un header con commit, modelo, hash del contenido de los .cpp del
+# target y fecha. El runner lo imprime al arrancar y compara la fecha del
+# ejecutable con la del fichero compilado mas nuevo de Source/ (extensiones de
+# C/C++; los .js/.css/.html de Source/UI/WebUI no entran en este target); con
+# JUNO_REQUIRE_FRESH=1 un binario obsoleto aborta antes de ejecutar pruebas.
+if(JUNO_TARGET_MODEL EQUAL 0)
+    set(JUNO_STAMP_MODEL_NAME "Super Six")
+elseif(JUNO_TARGET_MODEL EQUAL 1)
+    set(JUNO_STAMP_MODEL_NAME "Juno-106")
+elseif(JUNO_TARGET_MODEL EQUAL 2)
+    set(JUNO_STAMP_MODEL_NAME "Juno-60")
+elseif(JUNO_TARGET_MODEL EQUAL 3)
+    set(JUNO_STAMP_MODEL_NAME "Juno-6")
+else()
+    set(JUNO_STAMP_MODEL_NAME "Desconocido")
+endif()
+
+set(JUNO_BUILD_STAMP_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+set(JUNO_BUILD_STAMP_HEADER "${JUNO_BUILD_STAMP_DIR}/JunoBuildStamp.h")
+set(JUNO_BUILD_STAMP_SOURCES_FILE "${JUNO_BUILD_STAMP_DIR}/JunoBuildStampSources.txt")
+file(MAKE_DIRECTORY "${JUNO_BUILD_STAMP_DIR}")
+
+get_target_property(JUNO_TEST_SOURCES JunoUnitTests SOURCES)
+set(JUNO_STAMP_SOURCES "")
+foreach(src IN LISTS JUNO_TEST_SOURCES)
+    get_filename_component(abs "${src}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+    # El propio header generado y los headers de JUCE no son unidades de
+    # compilacion del repo: fuera del hash para que no dependa del build dir.
+    if(abs STREQUAL JUNO_BUILD_STAMP_HEADER OR NOT abs MATCHES "\\.(cpp|cc|cxx)$")
+        continue()
+    endif()
+    list(APPEND JUNO_STAMP_SOURCES "${abs}")
+endforeach()
+list(REMOVE_DUPLICATES JUNO_STAMP_SOURCES)
+list(SORT JUNO_STAMP_SOURCES)
+string(REPLACE ";" "\n" JUNO_STAMP_SOURCES_TEXT "${JUNO_STAMP_SOURCES}")
+file(WRITE "${JUNO_BUILD_STAMP_SOURCES_FILE}" "${JUNO_STAMP_SOURCES_TEXT}\n")
+
+add_custom_command(
+    OUTPUT "${JUNO_BUILD_STAMP_HEADER}"
+    COMMAND ${CMAKE_COMMAND}
+        "-DREPO_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+        "-DOUTPUT=${JUNO_BUILD_STAMP_HEADER}"
+        "-DSOURCE_LIST_FILE=${JUNO_BUILD_STAMP_SOURCES_FILE}"
+        "-DMODEL=${JUNO_TARGET_MODEL}"
+        "-DMODEL_NAME=${JUNO_STAMP_MODEL_NAME}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/GenerateBuildStamp.cmake"
+    DEPENDS ${JUNO_STAMP_SOURCES} "${JUNO_BUILD_STAMP_SOURCES_FILE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/GenerateBuildStamp.cmake"
+    COMMENT "Generando sello de build de JunoUnitTests (commit, modelo, hash)"
+    VERBATIM)
+
+target_sources(JunoUnitTests PRIVATE "${JUNO_BUILD_STAMP_HEADER}")
+set_source_files_properties("${JUNO_BUILD_STAMP_HEADER}" PROPERTIES GENERATED TRUE)
+target_include_directories(JunoUnitTests PRIVATE "${JUNO_BUILD_STAMP_DIR}")
 
 # --- CTest: un solo punto de entrada para las dos suites ---
 # Registra los ejecutables para que `ctest -R <nombre>` funcione como describe
@@ -501,8 +577,17 @@ juce_generate_juce_header(JunoUnitTests)
 # desde el build dir tambien lo encontraria, pero un build fuera del arbol no.
 # $<TARGET_FILE:...> apunta al ejecutable real de cada configuracion, con lo que
 # el mismo add_test vale para VS multi-config y para Makefiles.
+# Se registra la suite COMPLETA: sin `--only` ni filtro de clase. Cada build
+# dir (build_j106, build_j60, build_j6, build_supersix) ejecuta todas las
+# clases sobre el modelo con el que se configuro, incluida la de migracion.
+# La etiqueta identifica el modelo con el que se configuro ESTE build dir (cada
+# uno tiene uno solo): deja el modelo explicito en el log de CTest y permite
+# filtrar con `-L juno-model-N` dentro del dir. En un dir de otro modelo ese
+# filtro no selecciona ninguna prueba: no cambia de modelo ni de build dir.
 add_test(NAME JunoUnitTests COMMAND $<TARGET_FILE:JunoUnitTests>
          WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+set_tests_properties(JunoUnitTests PROPERTIES
+    LABELS "juno-model-${JUNO_TARGET_MODEL}")
 
 # Banco local opcional del Juno-6. El script sale con 0 y avisa cuando
 # JUNO6_PATCHES_PATH no esta definido; con la variable presente ejecuta sus

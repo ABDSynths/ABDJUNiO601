@@ -59,16 +59,12 @@ echo ========================================
 
 if not exist !DIR! mkdir !DIR!
 
-"%CMAKE_PATH%" -S . -B !DIR! -G "%VS_GENERATOR%" -A x64 -DCMAKE_GENERATOR_INSTANCE="%VS_INSTANCE%" -DJUCE_PATH="%JUCE_PATH%" -DJUNO_TARGET_MODEL=%MODEL%
+set "CMAKE_CONFIG_EXTRA=-DJUNO_TARGET_MODEL=%MODEL%"
+call "%~dp0scripts\build_env.bat" :ConfigureRetry "." "!DIR!" "[WARN] Configuracion fallida; reintentando con --fresh..."
 if !ERRORLEVEL! NEQ 0 (
-    echo [WARN] Configuracion fallida; reintentando con --fresh...
-    if exist "!DIR!\_juce" rmdir /s /q "!DIR!\_juce"
-    "%CMAKE_PATH%" --fresh -S . -B !DIR! -G "%VS_GENERATOR%" -A x64 -DCMAKE_GENERATOR_INSTANCE="%VS_INSTANCE%" -DJUCE_PATH="%JUCE_PATH%" -DJUNO_TARGET_MODEL=%MODEL%
-    if !ERRORLEVEL! NEQ 0 (
-        echo [ERROR] CMake configuration failed for !NAME!
-        endlocal & set EXIT_CODE=1
-        goto :eof
-    )
+    echo [ERROR] CMake configuration failed for !NAME!
+    endlocal & set EXIT_CODE=1
+    goto :eof
 )
 
 "%CMAKE_PATH%" --build !DIR! --config Release --target ABDSimpleJuno106_Standalone
