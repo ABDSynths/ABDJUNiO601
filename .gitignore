@@ -16,7 +16,8 @@ build_output.txt
 
 # JUCE & Library files
 JUCE/
-Resources/
+Resources/*
+!Resources/icon*
 JuceLibraryCode/
 .vs/
 *.user
@@ -36,6 +37,7 @@ JUNO106/
 *.md (except important ones like README)
 !README.md
 !Source/**/*.md
+!Tests/capture/*.md
 !roadmap.md
 !rules.md
 temp_utramaster/
@@ -79,3 +81,13 @@ test_api.cpp
 # Builds locales por modelo (no se versionan)
 build_*/
 build-ci/
+
+# Banco local opcional del Juno-6 (JUNO6_PATCHES_PATH; nunca se versiona)
+juno6.patches
+juno6_patches_baseline.csv
+
+# Capturas de hardware: el audio crudo no se versiona
+Tests/capture/raw/
+
+# Registros y sondas de las corridas locales (no se versionan)
+test_logs/

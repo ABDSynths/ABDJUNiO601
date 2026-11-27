@@ -5,3 +5,12 @@
 # CRLF. No se anade nada mas (ni `* text=auto`) a proposito: el resto del
 # arbol se queda como lo decide cada maquina.
 /.github/prune_baselines.sh text eol=lf
+
+# Fixtures con SHA-256 declarado en Tests/baseline/baseline_manifest.json: el
+# hash se calcula sobre los bytes en disco, asi que un checkout con
+# core.autocrlf=true los devolveria en CRLF y BaselineManifestTests fallaria en
+# cualquier clon de Windows (y en el job de CI de Windows). Se fijan a LF para
+# que el fichero sea identico en todas las maquinas.  KR106_J106.csv no lleva
+# regla a proposito: su hash declarado es el del contenido CRLF ya indexado.
+Tests/fixtures/Juno60.csv text eol=lf
+Tests/fixtures/Juno6.csv text eol=lf
