@@ -3,7 +3,8 @@
 
 class ABDSimpleJuno106AudioProcessor;
 
-namespace BridgeService {
+namespace BridgeService
+{
 
 /** Estado de recuperacion del perfil de calibracion que la UI necesita
     para avisar al usuario al arrancar. */
