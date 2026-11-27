@@ -88,6 +88,19 @@ void JunoDCO::setPWM(float value)
     pwmValue = juce::jlimit(0.0f, 1.0f, value);
 }
 
+JunoDCO::PWMMode JunoDCO::pwmModeFromPanel(int panelValue) noexcept
+{
+    switch (panelValue)
+    {
+        case 0:
+            return PWMMode::LFO;
+        case 2:
+            return PWMMode::Env;
+        default:
+            return PWMMode::Manual;
+    }
+}
+
 void JunoDCO::setPWMMode(PWMMode mode)
 {
     pwmMode = mode;
@@ -125,8 +138,8 @@ float JunoDCO::getNextSample(float lfoValue, float envValue)
     float freq = baseFrequency * rangeMultiplier;
 
     // [Fidelity] LFO to Pitch Sensitivity (Calibrated)
-    // `dcoLfoPitchDepth` ya trae el deslizador aplicado (tabla medida del 6/60
-    // o taper del 106 en ProcessorState). Multiplicar ademas por `lfoDepth`
+    // `dcoLfoPitchDepth` ya trae el deslizador aplicado (tabla medida del 6,
+    // compartida por el 60, o taper del 106 en ProcessorState). Multiplicar ademas por `lfoDepth`
     // aplicaba el mando dos veces: a mitad de recorrido el vibrato salia la
     // mitad de lo que pide la curva (F3 del informe).
     float lfoSemitones = lfoValue * dcoLfoPitchDepth;
@@ -275,9 +288,17 @@ float JunoDCO::getNextSample(float lfoValue, float envValue)
         float slewRate = (pwmMode == PWMMode::Manual) ? pwmSlewRateManual : pwmSlewRateLFO;
         currentPWM += (targetPWM - currentPWM) * slewRate;
 
-        // J106: pulse width invert
-        float effPW = currentPWM;
-        effPW       = 1.0f - effPW;
+        // Inversion de anchura: la decide PwmModelRules, no un literal suelto.
+        // `currentPWM` llega en 0,50..0,95 (MAN de minimo a maximo); invertido
+        // deja 0,50..0,05. Para un pulso bipolar, D y 1 - D tienen el MISMO
+        // espectro de magnitudes (|sin(n*pi*D)|): solo cambia el signo del
+        // offset DC. Hoy los cuatro modelos declaran `inverted = true`, asi que
+        // esto no altera el timbre; el campo existe para poder separar la
+        // polaridad por modelo cuando haya medida, sin volver a tocar el DSP.
+        // El signo lo fijan los tests de ModelRoutingTests (J6/J60/J106).
+        const PwmModelRules::Rules pwmRules = PwmModelRules::forRoutingModel(dcoModel);
+
+        float effPW = pwmRules.inverted ? (1.0f - currentPWM) : currentPWM;
         effPW       = std::clamp(effPW, 0.01f, 0.99f);
 
         float pulse = (pulsePhase < effPW) ? -1.0f : 1.0f;

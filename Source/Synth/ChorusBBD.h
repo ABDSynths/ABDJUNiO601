@@ -215,6 +215,22 @@ struct BBDLine
 {
     static constexpr int kNumStages = 256;
 
+    /** Peor retardo que puede pedir el coro, en ms.
+
+        `ChorusBBD::process()` calcula
+            delay = (centro + swing * lfo) * (1 +- trimDeReloj)
+        y los rangos de calibracion permiten centro = `chorusDelayII` 20 ms y
+        swing = 2,13 * (5,0 / 1,5) = 7,1 ms (`chorusModDepth` 5 ms), con un
+        trim de reloj del 1,5 %. Eso da 27,5 ms: 32 ms deja aire suficiente.
+
+        Antes eran 20 ms fijos, asi que en los extremos validos la linea se
+        quedaba corta y el anillo aliasaba a una zona viva: el coro sonaba con
+        MENOS retardo del pedido, sin ningun aviso. */
+    static constexpr float kMaxDelayMs = 32.0f;
+
+    /** Muestras extra que necesita la interpolacion de Hermite (i1-1 .. i1+2). */
+    static constexpr int kInterpPad = 4;
+
     std::vector<float> mBuf;
     int mMask = 0;
     int mWPos = 0;
@@ -230,7 +246,7 @@ struct BBDLine
     {
         mSampleRate = sampleRate;
 
-        int minLen = static_cast<int>(sampleRate * 0.020f) + 4;
+        int minLen = static_cast<int>(sampleRate * kMaxDelayMs * 0.001f) + kInterpPad;
         int len    = 1;
         while (len < minLen) len <<= 1;
         mBuf.assign(static_cast<size_t>(len), 0.f);
@@ -260,6 +276,13 @@ struct BBDLine
 
     float ReadHermite(float delaySamples) const
     {
+        // Recorte defensivo. Sin el, un retardo mayor que el buffer da la
+        // vuelta y lee una zona que el escritor acaba de rellenar: el coro
+        // suena con un retardo mas corto que el pedido y no falla nada.
+        if (mBuf.size() < (size_t)(kInterpPad + 2))
+            return 0.f;
+        delaySamples = juce::jlimit(1.0f, static_cast<float>(mMask - 2), delaySamples);
+
         float rPos = static_cast<float>(mWPos) - delaySamples;
         if (rPos < 0.f) rPos += static_cast<float>(mMask + 1);
 
@@ -355,6 +378,31 @@ public:
     }
 
     float getFilterCutoff() const { return calFilterCutoff; }
+
+    /** Parametros de coro resueltos, en solo lectura.
+
+        Existe para el test de contrato: comprueba que los defaults de
+        `JunoConstants` llegan a esta clase sin pasar por la calibracion
+        cargada (que en produccion siempre los sobrescribe).
+
+        `rate` es la que leen los modos I y II; en I+II `process()` usa
+        `bothRate` y `rate` se ignora. */
+    struct Snapshot
+    {
+        float delayI, delayII, rate, bothRate;
+    };
+
+    Snapshot getSnapshot() const
+    {
+        // Asignacion por nombre: si alguien reordena el struct, esto no se
+        // intercambia en silencio como haria un `return { a, b, c, d }`.
+        Snapshot s;
+        s.delayI   = calDelayI;
+        s.delayII  = calDelayII;
+        s.rate     = lfoRate;
+        s.bothRate = calBothRate;
+        return s;
+    }
 
     void setHissMultiplier(float m) { hissMultiplier = juce::jlimit(0.0f, 2.0f, m); }
     void setNoiseWear(float wear) { setHissMultiplier(wear); } // BBD Noise/Wear slider

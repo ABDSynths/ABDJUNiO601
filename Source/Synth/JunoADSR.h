@@ -101,7 +101,7 @@ private:
     float slewMs        = 1.5f;    // [Calibration] Output smoothing time
     float attackFactor  = 0.35f;   // [Calibration] Attack curvature
     float mcuRateFactor = 4.2335f; // [Calibration] MCU update speed (ms)
-    float dacSteps      = 1024.0f; // [Calibration] DAC resolution (steps)
+    float dacSteps      = 256.0f;  // [Calibration] DAC resolution (8-bit output DAC)
     float overshoot     = 1.08f;   // [Calibration] Attack overshoot target
 
     // State

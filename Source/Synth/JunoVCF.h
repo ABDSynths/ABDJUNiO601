@@ -272,10 +272,11 @@ private:
     float invSampleRate = 1.0f / 44100.0f;
 
     // Config conmutable
-    bool mJ106Res       = true;
-    bool mOTASaturation = true;
-    float mDrive        = 1.0f; // drive de la etapa OTA (control VCF Saturation)
-    int mOversample     = 4;
+    bool mJ106Res                   = true;
+    bool mOTASaturation             = true;
+    float mDrive                    = 1.0f;  // drive de la etapa OTA (control VCF Saturation)
+    static constexpr float mFbScale = 4.20f; // escala de realimentacion del OTA BA662 (literal de diseno 4.20)
+    int mOversample                 = 4;
 
     // Seeding de ruido térmico adaptativo
     uint32_t mNoiseSeed = 123456789u;

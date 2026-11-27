@@ -2,6 +2,7 @@
 #pragma once
 
 #include "../Core/CalibrationSettings.h"
+#include "../Core/PwmModelRules.h"
 #include <JuceHeader.h>
 
 /**
@@ -27,13 +28,16 @@ public:
 
     // OJO: este enum NO sigue el orden del panel. `SynthParams::pwmMode` usa
     // 0 = LFO, 1 = MAN, 2 = ENV; aqui Manual es 0. Nunca se convierte con un
-    // static_cast: se mapea a mano en JunoVoice (F1 del Sprint 18).
+    // static_cast: se mapea con pwmModeFromPanel() (F1 del Sprint 18).
     enum class PWMMode
     {
         Manual = 0, // PWM slider = pulse width directly
         LFO    = 1, // PWM slider = LFO modulation depth
         Env    = 2  // PWM slider = envelope depth (KR-106: pw = pwm * env)
     };
+
+    /** Traduce el vocabulario del panel (0=LFO, 1=MAN, 2=ENV) al enum del DSP. */
+    static PWMMode pwmModeFromPanel(int panelValue) noexcept;
 
     JunoDCO();
 
@@ -145,11 +149,13 @@ private:
     float pwmValue  = 0.5f;
     PWMMode pwmMode = PWMMode::Manual;
 
-    float currentPWM        = 0.5f; // Slewed
-    float pwmMinDuty        = 0.05f;
-    float pwmMaxDuty        = 0.95f;
-    float pwmCenterDuty     = 0.5f;
-    float pwmOffThreshold   = 0.05f;
+    float currentPWM = 0.5f; // Slewed
+    // Recorrido de duty: defaults de PwmModelRules (unica fuente).
+    // setPwmCalibration() sigue sobrescribiendo con la calibracion resuelta.
+    float pwmMinDuty        = PwmModelRules::kDutyMin;
+    float pwmMaxDuty        = PwmModelRules::kDutyMax;
+    float pwmCenterDuty     = PwmModelRules::kDutyCenter;
+    float pwmOffThreshold   = PwmModelRules::kOffThreshold;
     float pwmSlewRateManual = 0.05f;
     float pwmSlewRateLFO    = 0.1f;
     float noiseGainScale    = 0.45f;

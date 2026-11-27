@@ -234,10 +234,8 @@ void Voice::updateParams(const SynthParams& p)
     // El enum del DSP tiene otro orden (Manual = 0), asi que un static_cast
     // dejaba el interruptor invertido: el init — que el panel pone en LFO —
     // sonaba a MAN fijo, y el barrido de PWM nunca ocurria (F1 del Sprint 18).
-    const auto pwmMode = (p.pwmMode == 0)   ? JunoDCO::PWMMode::LFO
-                         : (p.pwmMode == 2) ? JunoDCO::PWMMode::Env
-                                            : JunoDCO::PWMMode::Manual;
-    dco.setPWMMode(pwmMode);
+    // El mapa vive en JunoDCO::pwmModeFromPanel() y tiene su propio test.
+    dco.setPWMMode(JunoDCO::pwmModeFromPanel(p.pwmMode));
     dco.setMasterClock(p.masterClockHz);
     dco.setModel(GET_MODEL_DCO(p));
 

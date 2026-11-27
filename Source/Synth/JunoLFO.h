@@ -3,6 +3,7 @@
 
 #include <JuceHeader.h>
 
+#include "../Core/JunoConstants.h"
 #include "JunoLfoProfile.h"
 #include "SynthCore/LfoAnalog.h"
 
@@ -27,7 +28,7 @@ public:
     void setDepth(float amount);  // 0 - 1
     void setDelay(float seconds); // 0 .. setDelayMax()
 
-    /** Recorrido del mando de delay: el motor lo declara por modelo (2 s en el 6/60). */
+    /** Recorrido global del mando de delay; en el 6/60 la ley RC vive en JunoLfoProfile. */
     void setDelayMax(float seconds)
     {
         delayMaxSeconds = juce::jlimit(0.001f, 10.0f, seconds);
@@ -45,9 +46,25 @@ public:
 
     bool isAnalog() const { return model != 2; }
 
+    // --- Capacidades LFO Modernizadas (SuperSix / ABDShared LfoAnalog) ---
+    void setTempoSync(bool enabled) { analog.setTempoSync(enabled); }
+    bool isTempoSync() const { return analog.isTempoSync(); }
+    void setBpm(double bpm) { analog.setBpm(bpm); }
+    void setSyncDivision(abd::synth::LfoAnalog::SyncDivision div) { analog.setSyncDivision(div); }
+    void setKeySyncMode(abd::synth::LfoAnalog::KeySyncMode mode) { analog.setKeySyncMode(mode); }
+    abd::synth::LfoAnalog::KeySyncMode getKeySyncMode() const { return analog.getKeySyncMode(); }
+    void setWaveform(abd::synth::LfoAnalog::Shape shape) { analog.setWaveform(shape); }
+    void setBipolar(bool bipolar) { analog.setBipolar(bipolar); }
+    void syncToSongPosition(double beatPos) { analog.syncToSongPosition(beatPos); }
+
     // Fase del LFO analogico (0..1). Expuesta para poder medir la frecuencia real
     // en los tests sin depender de contar cruces por cero.
     double getAnalogPhase() const { return analog.getPhase(); }
+
+    // Envolvente RC del delay analogico (0..1). Solo lectura: permite verificar
+    // que el motor normaliza el mando con setDelayMax antes de aplicar el perfil.
+    // En la rama 106 no se usa.
+    float getAnalogDelayFade() const { return mAnalogFade; }
 
     void noteOn();
     void noteOff();
@@ -67,7 +84,7 @@ private:
     double sampleRate     = 44100.0;
     float depth           = 1.0f;
     float delay           = 0.0f;
-    float delayMaxSeconds = 3.0f; // default historico: el recorrido del ROM del 106
+    float delayMaxSeconds = JunoConstants::kLfoDelayMaxSeconds;
     float currentValue    = 0.0f;
 
     CalibrationSettings* cal = nullptr;

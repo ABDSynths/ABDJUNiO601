@@ -81,20 +81,29 @@ void JunoLFO::noteOff()
 void JunoLFO::updateGateState(bool gated, bool trigger)
 {
     // --- Rama analogica J6/J60 ---
-    // El delay se rearma con cada tecla (es el condensador del circuito) y la
-    // fase solo se resetea en MAN: en AUTO el LFO sigue libre, que es lo que
-    // distingue las dos posiciones del switch.
+    // `trigger` es un evento, no un estado: el boton del 106 o una tecla nueva
+    // llega aunque el gate ya estuviera abierto (una segunda tecla no cambia
+    // `gated`). El delay se rearma con cada tecla (condensador del circuito) y la
+    // fase solo en MAN, que es lo que distingue las dos posiciones del switch.
     if (isAnalog())
     {
-        const bool isGatedNow = gated || trigger;
-        if (isGatedNow && !mWasGated)
+        const bool gateStarted = gated && !mWasGated;
+
+        if (gateStarted || trigger)
         {
             mAnalogTime = 0.0;
             mAnalogFade = 0.0f;
-            if (triggerMode == abd::synth::LfoTriggerMode::kManual)
-                analog.trigger();
         }
-        mWasGated = isGatedNow;
+
+        const bool retrigger = (triggerMode == abd::synth::LfoTriggerMode::kManual) || (analog.getKeySyncMode() == abd::synth::LfoAnalog::KeySyncMode::Voice);
+
+        if (retrigger && (gateStarted || trigger))
+        {
+            analog.setPhase(0.0);
+            analog.trigger();
+        }
+
+        mWasGated = gated;
         return;
     }
 
@@ -210,11 +219,15 @@ float JunoLFO::processAnalog(float lfoRateSlider)
     const auto& profile = (model == 0) ? abd::synth::kJunoLfoProfileJ6
                                        : abd::synth::kJunoLfoProfileJ60;
 
-    analog.setRate(profile.rateHz(juce::jlimit(0.0f, 1.0f, lfoRateSlider)));
+    if (!analog.isTempoSync())
+    {
+        analog.setRate(profile.rateHz(juce::jlimit(0.0f, 1.0f, lfoRateSlider)));
+    }
     analog.setDelay(0.0f); // el fade-in lo hace el perfil (RC), no LfoAnalog
 
     // Delay RC del circuito: 1 - exp(-t/tau). JunoLFO::setDelay recibe segundos y
-    // el motor declara el tope del mando con setDelayMax (2 s en el 6/60, ficha del 60).
+    // el motor declara el recorrido global con setDelayMax; el perfil 6/60 aplica
+    // su propia ley RC, no un tope de manual escondido en lfoDelayMax.
     const float tau = profile.delayTauSeconds(juce::jlimit(0.0f, 1.0f, delay / delayMaxSeconds));
     if (tau > 0.0005f && mAnalogFade < 1.0f)
     {

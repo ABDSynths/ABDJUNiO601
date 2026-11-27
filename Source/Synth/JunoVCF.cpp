@@ -190,10 +190,9 @@ float JunoVCF::processSample(float input,
     float safeMaxHz = (float)sampleRate * 0.45f;
     cutoffHz        = juce::jlimit(10.0f, safeMaxHz, cutoffHz);
 
-    float frq = cutoffHz / (sampleRate * 0.5f);
+    float frq = cutoffHz / (float)(sampleRate * 0.5);
 
-    float resPolK    = cal != nullptr ? cal->getValue("vcfResPolK") : 1.24f;
-    float fbScaleVal = cal != nullptr ? cal->getValue("vcfFbScale") : 4.20f;
+    float resPolK = cal != nullptr ? cal->getValue("vcfResPolK") : 1.24f;
 
     float k = mJ106Res ? (resPolK * computeResonanceFeedback(resonance, selfOscThreshold, selfOscInt))
                        : ResK_J6(resonance);
@@ -282,7 +281,7 @@ float JunoVCF::processSampleInternal(float input, float frq, float res, float k)
 
     float comp = InputComp(k, frq);
 
-    float kFbScale = 4.20f * std::clamp((k - 2.5f) * 1.0f, 0.3f, 1.f);
+    float kFbScale = mFbScale * std::clamp((k - 2.5f) * 1.0f, 0.3f, 1.f);
     float fbSig    = OTASat(S * kFbScale * mDrive) / kFbScale;
 
     float u = (input * comp * mDrive - k * fbSig) / (1.f + k * G);
