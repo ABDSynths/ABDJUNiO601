@@ -19,12 +19,11 @@
 #include "../Synth/JunoDcoLfoDepth.h"
 #include "../Synth/JunoHPF.h"
 #include "../Synth/JunoLFO.h"
+#include "../Synth/JunoLfoProfile.h"
 #include "../Synth/JunoVCF.h"
 #include "../Synth/JunoVoice.h"
 #include "../SynthParams.h"
 #include "TestRepoFile.h"
-
-using test_support::findRepoFile;
 
 // ============================================================================
 // GET_MODEL Macro Tests
@@ -1145,6 +1144,7 @@ public:
 
 // ============================================================================
 // J-6 DSP Behavior Tests — verifies J-6 specific DSP routing at sample level
+
 // ============================================================================
 class JunoDSPJ6Tests : public juce::UnitTest
 {
@@ -1739,7 +1739,7 @@ private:
         {
             const int n = juce::jmin(kBlock, remaining);
             buffer.clear();
-            engine.process(params, buffer, n, false);
+            engine.process(params, buffer, n, false, abd::synth::LfoTriggerMode::kAuto);
             remaining -= n;
         }
     }
@@ -1916,14 +1916,18 @@ public:
 
         beginTest("Los 128 patches del banco conservan HPF y rango de octava");
         {
-            auto csv = findRepoFile("J106_Factory_Bank.csv");
-            if (!csv.existsAsFile())
+            // Anclado en la raiz del repo: si falta, el mensaje dice donde se
+            // busco (un File invalido imprimiria una ruta vacia).
+            const auto csvCheck = test_support::requireFixture(
+                "J106_Factory_Bank.csv",
+                test_support::FixtureOptions{}.withAllowMissing(false));
+            if (csvCheck.missing)
             {
-                expect(false, "no encuentro " + csv.getFullPathName());
+                expect(false, csvCheck.message);
                 return;
             }
 
-            auto res = ABD::JunoCsvImporter::loadFromFile(csv);
+            auto res = ABD::JunoCsvImporter::loadFromFile(csvCheck.file);
             expect(res.result.wasOk(), "el CSV debe cargar: " + res.result.getErrorMessage());
             expect((int)res.presets.size() == 128,
                    "el banco tiene 128 patches, hay " + juce::String((int)res.presets.size()));
@@ -2293,3 +2297,228 @@ public:
 };
 
 static JunoArpHoldTests junoArpHoldTests;
+
+// ============================================================================
+// Guarda del fade de delay del LFO analogico (J6/J60)
+//
+// `abd::synth::LfoAnalog` es una clase compartida heredada de la referencia
+// DeepMind 12: su fade de delay reparte 40/60, que es especificacion de ese
+// aparato y no la RC del circuito del Juno-6/60 (roadmap.md, ADR-007).
+// `JunoLFO::processAnalog` la neutraliza con `analog.setDelay(0.0f)` y aplica
+// en su lugar la ley del perfil compartido: 1 - exp(-t/tau), con tau = delay/2.
+//
+// Este es el unico camino por el que el reparto 40/60 podria volver al audio
+// del 6/60 sin que nadie lo notase: la fase, la frecuencia y el tope de delay siguen
+// cuadrando aunque cambie la forma de la envolvente, y ningun otro test mira la
+// curva del fade. El valor que se mide (`getAnalogDelayFade`) es exactamente el
+// multiplicador que se aplica a la muestra del LFO analogico.
+// ============================================================================
+class JunoLfoAnalogFadeGuardTests : public juce::UnitTest
+{
+public:
+    JunoLfoAnalogFadeGuardTests()
+        : juce::UnitTest("Juno LFO analog fade guard", "JunoModel") {}
+
+    void runTest() override
+    {
+        beginTest("6/60: el fade de delay es la RC del perfil, no el fade 40/60");
+        {
+            for (int model = 0; model <= 1; ++model)
+            {
+                const auto& profile = (model == 0) ? abd::synth::kJunoLfoProfileJ6
+                                                   : abd::synth::kJunoLfoProfileJ60;
+
+                // Mando a tope: delay 2 s y tau 1 s. Los cinco puntos caen a un
+                // lado y a otro del ecuador del tramo (0,25 / 0,5 / 0,75 / 1 /
+                // 1,5 s): cualquier reparto lineal 40/60 se separa de la RC
+                // mucho antes de la tolerancia, tanto si la meseta va primero
+                // como si va despues.
+                const float delayMax = JunoConstants::kLfoDelayMaxSeconds;
+                const float tau      = profile.delayTauSeconds(1.0f);
+
+                expectWithinAbsoluteError(tau, delayMax * 0.5f, 1.0e-5f,
+                                          "modelo " + juce::String(model) + ": tau debe ser delay/2");
+
+                const double points[] = {0.25, 0.5, 0.75, 1.0, 1.5}; // segundos
+                for (double t : points)
+                {
+                    const float measured = measureFade(model, 1.0f, delayMax, t);
+                    const float expected = 1.0f - (float)std::exp(-t / (double)tau);
+
+                    expectWithinAbsoluteError(measured, expected, 1.0e-3f,
+                                              "modelo " + juce::String(model) + ", t=" + juce::String(t, 3) + " s: el fade fue " + juce::String(measured, 5) + ", la RC del perfil da " + juce::String(expected, 5));
+                }
+
+                // A mitad del delay (1 s con delay 2 s) la RC da 1 - 1/e = 0,632.
+                // Un reparto 40/60 con meseta daria 0,17 y una rampa lineal 0,5:
+                // queda escrito aqui para que el fallo diga cual de las dos
+                // leyes entro.
+                const float atHalf = measureFade(model, 1.0f, delayMax, 1.0);
+                expectWithinAbsoluteError(atHalf, 1.0f - std::exp(-1.0f), 1.0e-3f,
+                                          "modelo " + juce::String(model) + ": a mitad del delay el fade fue " + juce::String(atHalf, 5) + " y deberia ser 0,6321 (RC); 0,17 seria el reparto 40/60");
+                expect(std::abs(atHalf - 0.1667f) > 0.4f && std::abs(atHalf - 0.5f) > 0.1f,
+                       "modelo " + juce::String(model) + ": el fade coincide con una ley lineal 40/60, no con la RC");
+            }
+        }
+
+        beginTest("6/60: sin delay el fade vale 1 desde la primera muestra");
+        {
+            for (int model = 0; model <= 1; ++model)
+            {
+                const float first = measureFade(model, 0.0f, JunoConstants::kLfoDelayMaxSeconds,
+                                                1.0 / kSampleRate);
+
+                // Con tau = 0 la rama analogica salta a 1 en la primera muestra.
+                // Un fade 40/60 tambien arrancaria en 0, asi que aqui solo se
+                // exige que no haya retencion; la ley se fija en el test anterior.
+                expect(first > 0.9f,
+                       "modelo " + juce::String(model) + ": sin delay el fade fue " + juce::String(first, 5));
+            }
+        }
+
+        beginTest("El audio del 6/60 no puede volver a la rampa de LfoAnalog");
+        {
+            const auto file = test_support::requireRepoFile(*this, "Source/Synth/JunoLFO.cpp",
+                                                            "la guarda del fade necesita leer la rama analogica");
+            if (!file.existsAsFile())
+                return;
+
+            const juce::String src = file.loadFileAsString();
+            expect(src.isNotEmpty(), "JunoLFO.cpp se leyo vacio");
+
+            const juce::String call = "analog.setDelay(";
+            int calls = 0, firstCall = -1, pos = 0;
+
+            for (;;)
+            {
+                const int i = src.indexOf(pos, call);
+                if (i < 0)
+                    break;
+
+                ++calls;
+                if (firstCall < 0)
+                    firstCall = i;
+
+                const int argStart = i + call.length();
+                const int argEnd   = src.indexOfChar(argStart, ')');
+                const juce::String arg =
+                    src.substring(argStart, argEnd < 0 ? argStart : argEnd).trim();
+
+                expect(arg == "0.0f",
+                       "LfoAnalog debe quedarse sin fade propio, pero setDelay(" + arg + ") devuelve el 40/60 al audio del Juno-6");
+
+                pos = i + 1;
+            }
+
+            expectEquals(calls, 1);
+
+            // Y siempre antes de la primera muestra: despues, el fade 40/60 ya
+            // habria contaminado la rama aunque acabase en cero.
+            const int sampleCall = src.indexOf(0, "analog.nextSample()");
+            expect(sampleCall > firstCall,
+                   "setDelay(0.0f) debe ejecutarse antes de nextSample() en la rama analogica");
+
+            // La ley RC del perfil sigue siendo la que se aplica.
+            expect(src.contains("delayTauSeconds"),
+                   "la rama analogica debe seguir tomando tau de JunoLfoProfile");
+        }
+    }
+
+private:
+    static constexpr double kSampleRate = 48000.0;
+
+    // Mide la envolvente de delay tal cual la aplica el motor: el gate arranca
+    // el condensador en 0 y cada muestra avanza 1/sr segundos.
+    static float measureFade(int model, float delaySlider, float delayMax, double seconds)
+    {
+        JunoLFO lfo;
+        lfo.prepare(kSampleRate, 512);
+        lfo.setModel(model);
+        lfo.setDepth(1.0f);
+        lfo.setDelayMax(delayMax);
+        lfo.setDelay(delaySlider * delayMax);
+        lfo.updateGateState(true, false);
+
+        const int n = (int)(seconds * kSampleRate);
+        for (int i = 0; i < n; ++i)
+            lfo.process(0.5f);
+
+        return lfo.getAnalogDelayFade();
+    }
+};
+
+static JunoLfoAnalogFadeGuardTests junoLfoAnalogFadeGuardTests;
+
+class JunoLfoExtendedTests : public juce::UnitTest
+{
+public:
+    JunoLfoExtendedTests()
+        : juce::UnitTest("Juno LFO Extended (Sprint 12)", "JunoModel") {}
+
+    void runTest() override
+    {
+        beginTest("Tempo sync: la frecuencia sigue la division metrica y el BPM del host");
+        {
+            JunoLFO lfo;
+            lfo.prepare(48000.0, 512);
+            lfo.setModel(0); // Juno-6 / SuperSix (analogo)
+            lfo.setTempoSync(true);
+            lfo.setBpm(120.0);
+            // Div1_4 (negra) a 120 BPM = 2.0 Hz (periodo = 0.5s = 24000 muestras)
+            lfo.setSyncDivision(abd::synth::LfoAnalog::SyncDivision::Div1_4);
+
+            lfo.updateGateState(true, true);
+            double phase0 = lfo.getAnalogPhase();
+
+            // Avanzar 12000 muestras (medio periodo)
+            for (int i = 0; i < 12000; ++i)
+                lfo.process(0.5f);
+
+            double phaseHalf  = lfo.getAnalogPhase();
+            double phaseDelta = std::fmod(phaseHalf - phase0 + 1.0, 1.0);
+            expectWithinAbsoluteError(phaseDelta, 0.5, 0.01,
+                                      "A media negra la fase debe haber avanzado 0.5 (delta=" + juce::String(phaseDelta) + ")");
+        }
+
+        beginTest("KeySync Voice: cada nueva nota polifonica rearma la fase");
+        {
+            JunoLFO lfo;
+            lfo.prepare(48000.0, 512);
+            lfo.setModel(0);
+            lfo.setKeySyncMode(abd::synth::LfoAnalog::KeySyncMode::Voice);
+
+            lfo.updateGateState(true, true);
+            for (int i = 0; i < 1000; ++i)
+                lfo.process(0.5f);
+
+            expect(lfo.getAnalogPhase() > 0.01, "La fase debe haber avanzado tras 1000 muestras");
+
+            // Nueva nota (trigger=true)
+            lfo.updateGateState(true, true);
+            expectWithinAbsoluteError(lfo.getAnalogPhase(), 0.0, 0.001,
+                                      "Con KeySync Voice el flanco de nota reinicia la fase a 0");
+        }
+
+        beginTest("Formas de onda ampliadas: kPulse25 genera pulsos asimetricos");
+        {
+            JunoLFO lfo;
+            lfo.prepare(48000.0, 512);
+            lfo.setModel(0);
+            lfo.setWaveform(abd::synth::LfoAnalog::Shape::kPulse25);
+            lfo.updateGateState(true, true);
+
+            int highSamples = 0;
+            const int total = 48000;
+            for (int i = 0; i < total; ++i)
+            {
+                float v = lfo.process(0.5f);
+                if (v > 0.0f) ++highSamples;
+            }
+            float duty = (float)highSamples / (float)total;
+            expectWithinAbsoluteError(duty, 0.25f, 0.03f,
+                                      "kPulse25 debe tener un duty cycle cercano al 25% (medido=" + juce::String(duty) + ")");
+        }
+    }
+};
+
+static JunoLfoExtendedTests junoLfoExtendedTests;

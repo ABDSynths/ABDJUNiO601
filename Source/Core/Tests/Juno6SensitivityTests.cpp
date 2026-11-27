@@ -91,17 +91,15 @@ struct SensRowResult
     double minDelta               = 0.0;
     MeasuredMetric decidingMetric = MeasuredMetric::centroid;
 
-    // Detalle propio de la fila, para lo que la metrica no puede decir (una
-    // guarda que falla, dos barridos que discrepan). Vacio = detalle derivado de
-    // la metrica. Se escribe en el campo, no via `detail()`: devolver el String
-    // por valor hacia que `row.detail() = ...` se perdiera en el temporal.
+    // Detalle de la guarda que rechaza la fila (o de dos barridos que
+    // discrepan). No vacio = la fila ya esta rechazada: `decisionFromSweep` lo
+    // aplica antes que minDelta. Vacio = se usa el resumen de `detail()`.
     juce::String customDetail;
 
+    /** Resumen derivado de la metrica. No incluye `customDetail`: el veredicto
+        lo lee aparte para que un detalle de guarda no se pierda. */
     juce::String detail() const
     {
-        if (customDetail.isNotEmpty())
-            return customDetail;
-
         return metricName(decidingMetric) + " minDelta=" + num(minDelta, 6) + " (min=" + num(minMovedValue, 6) + ")";
     }
 };
@@ -411,13 +409,26 @@ SensRowResult sweepDensified(const std::vector<Measured>& cases,
     return result;
 }
 
-/** El veredicto sale del delta medido: el minimo exigido ya es mayor que cero,
- *  asi que un tercer argumento "ok" solo podia dejarlo en manos del llamante. */
+/** El veredicto sale del delta medido y del detalle propio de la fila. Una
+ *  guarda que escribe `customDetail` ya ha rechazado la fila: el barrido no
+ *  puede rehabilitarla aunque mueva. */
 Outcome decisionFromSweep(const SensRowResult& row, double threshold)
 {
     Outcome outcome;
+
+    if (row.customDetail.isNotEmpty())
+        outcome = Outcome::fail(row.customDetail);
+
     if (row.minDelta < threshold)
-        outcome = Outcome::fail(row.detail() + ": el efecto medido es " + num(row.minDelta, 6) + " contra el minimo " + num(threshold, 6));
+    {
+        const juce::String deltaDetail = "el efecto medido es " + num(row.minDelta, 6) + " contra el minimo " + num(threshold, 6);
+
+        if (outcome.ok)
+            outcome = Outcome::fail(row.detail() + ": " + deltaDetail);
+        else
+            outcome.detail += "; " + deltaDetail;
+    }
+
     return outcome;
 }
 
@@ -487,17 +498,15 @@ SensRowResult checkHpf(const Mutator& mutate = {})
     SensRowResult coarseRow = sweepDensified(coarseCases, MeasuredMetric::centroid, true);
     SensRowResult fineRow   = sweepDensified(fineCases, MeasuredMetric::centroid, true);
 
-    // La fila solo pasa si pasan los dos barridos: el veredicto sale del mas
-    // debil. Quedarse con el maximo dejaba aprobar una fraccion ignorada (par
-    // fino colapsado) gracias al barrido de escalones, que es justo el mutante
-    // que esta fila tiene que matar.
-    SensRowResult row = (coarseRow.minDelta <= fineRow.minDelta) ? coarseRow : fineRow;
+    // La fila solo pasa si pasan los dos barridos. Se queda el de menor
+    // minDelta y se conserva el fallo del otro en customDetail, para que el par
+    // fino colapsado no quede tapado por el barrido de escalones.
+    const bool coarseWeaker = coarseRow.minDelta <= fineRow.minDelta;
+    SensRowResult row       = coarseWeaker ? coarseRow : fineRow;
+    const Outcome otherFail = decisionFromSweep(coarseWeaker ? fineRow : coarseRow, kDistinct);
 
-    Outcome coarseFail = decisionFromSweep(coarseRow, kDistinct);
-    Outcome fineFail   = decisionFromSweep(fineRow, kDistinct);
-
-    if (!coarseFail.ok || !fineFail.ok)
-        row.customDetail = coarseFail.detail + "; " + fineFail.detail;
+    if (!otherFail.ok)
+        row.customDetail = otherFail.detail;
 
     return row;
 }
@@ -551,24 +560,15 @@ SensRowResult checkSub(const Mutator& mutate = {})
 
     // La guarda de octava sigue en DCO: se mantiene la comprobacion de que el
     // fundamental no se mueve; eso no reduce la matriz, solo protege el signo.
-    Outcome dcoGuard = Outcome{};
     for (int i = 1; i < 3; ++i)
     {
         const double dcoMove = relativeDifference(cases[i].dcoBand, cases[0].dcoBand);
         if (dcoMove > 0.50)
         {
-            dcoGuard = Outcome::fail("el sub mueve la fundamental del DCO: 261,6 Hz cambia un " + num(dcoMove * 100.0, 2) + " % (sub=" + num(kLevels[i], 2) + ")");
+            row.customDetail = "el sub mueve la fundamental del DCO: 261,6 Hz cambia un " + num(dcoMove * 100.0, 2) + " % (sub=" + num(kLevels[i], 2) + ")";
             break;
         }
     }
-
-    if (!dcoGuard.ok)
-        row.customDetail = dcoGuard.detail;
-
-    Outcome decision = decisionFromSweep(row, kDistinct);
-    if (!decision.ok)
-        row.customDetail = row.customDetail.isEmpty() ? decision.detail
-                                                      : row.customDetail + "; " + decision.detail;
 
     return row;
 }
@@ -802,6 +802,10 @@ SensRowResult checkPulse(const Mutator& mutate = {})
     SensRowResult zcrRow      = sweepDensified(cases, MeasuredMetric::zcr, true);
     SensRowResult centroidRow = sweepDensified(cases, MeasuredMetric::centroid, false);
 
+    // El pulso solo exige centroide distinto, no un signo: `sweepDensified`
+    // sin orden devuelve el delta con signo (sierra -> pulso puede bajar).
+    centroidRow.minDelta = std::abs(centroidRow.minDelta);
+
     SensRowResult row;
     if (zcrRow.minDelta >= centroidRow.minDelta)
     {
@@ -863,7 +867,7 @@ const LedgerEntry kLedger[] = {
     {"pwm_mode", "MODE PWM", "zcr + centroid", "LFO, MAN y ENV distintos", LedgerState::covered},
     {"chorus", "CHORUS 0/I/II", "RMS, centroid y zcr", "RMS/zcr suben y centroid baja en off -> I -> II", LedgerState::covered},
     {"pulse", "PULSE frente a SAW", "zcr y centroid", "zcr sube con el pulso; centroid distinto", LedgerState::covered},
-    {"poly", "POLIFONIA 6: 6 voces, 7ª descartada, note-off", "presencia de la fundamental de cada voz (Goertzel) y conteo de voces", "con las seis puertas activas la 7ª se descarta y ninguna se roba; el note-off apaga la suya y libera la voz", LedgerState::covered},
+    {"poly", "POLIFONIA 6: 6 voces, robo de la mas antigua, note-off", "presencia de la fundamental de cada voz (Goertzel) y conteo de voces", "con las seis puertas activas la 7ª roba la mas antigua (ROM 8049); el note-off apaga la suya y libera la voz", LedgerState::covered},
     {"clicks", "Cliques/zipper: note-on, note-off y cambios de chorus/VCF", "impulso DC, RMS de cola y deltas de centroid", "note-on imulsa, note-off baja RMS, cambios alteran centroid", LedgerState::covered},
 
     {"range", "RANGE 16'/8'/4'", "f0 medido en cents", "440 Hz temperado y una octava exacta entre 16', 8' y 4'", LedgerState::covered},
@@ -878,7 +882,7 @@ const LedgerEntry kLedger[] = {
     {"vcf_lfo", "VCF LFO", "dispersion de centroid", "crece", LedgerState::pending},
     {"vcf_kybd", "VCF KYBD", "zcr", "depende de la nota (hace falta otra nota)", LedgerState::pending},
     {"vca_mode", "VCA ENV/GATE", "RMS de la cola", "GATE no deja cola", LedgerState::pending},
-    {"env_adr", "ENV A/D/S/R", "RMS de ataque (10-40 ms)", "baja al subir el ataque; impulse no ordena (pico en tau ~120 ms)", LedgerState::covered},
+    {"env_attack", "ENV ATTACK", "RMS de ataque (10-40 ms)", "baja al subir el ataque; decay, sustain y release siguen pendientes; impulse no ordena (pico en tau ~120 ms)", LedgerState::covered},
     {"noise", "NOISE", "RMS y centroid", "suben", LedgerState::pending},
     {"octave_transpose", "OCTAVE TRANSPOSE", "-", "no existe parametro en el motor", LedgerState::pending},
 
@@ -901,17 +905,19 @@ const char* stateName(LedgerState state)
     return "?";
 }
 
-/** ENV A/D/S/R, ataque: se mueve `attack` (posicion 0..1 del potenciometro,
-    no segundos: la tau J6 va de 0,56 ms a 1,67 s) y nada mas. La metrica es
-    el RMS de la ventana de ataque (10-40 ms), que baja al alargar el ataque.
+/** ENV ATTACK: se mueve `attack` (posicion 0..1 del potenciometro,
+    no segundos: la tau J6 va de 0,56 ms a 1,67 s) y nada mas; decay, sustain y
+    release siguen pendientes. La metrica es el RMS de la ventana de ataque
+    (10-40 ms), que baja al alargar el ataque.
     `impulse` no puede ordenar este barrido: es plano en el tercio rapido
     (0,8166 / 0,8157 con tau 1,7 y 4 ms) y no es monotono, porque tiene un
     pico hacia tau ~120 ms (4,106) y cae a 1,793 en tau 608 ms. Medido en
-    este rig con tau 1,7 / 29,5 / 121 ms: attackRms 0,012104 / 0,008314 /
-    0,003174, y el pico en regimen casi no se mueve (0,0239 -> 0,0277). */
-SensRowResult checkEnvAdr(const Mutator& mutate = {})
+    este rig (ataque corto -> largo, tau 1,7 / 29,5 / 121 ms): attackRms
+    0,012104 / 0,008314 / 0,003174, y el pico en regimen casi no se mueve
+    (0,0239 -> 0,0277). */
+SensRowResult checkEnvAttack(const Mutator& mutate = {})
 {
-    static const float kAttacks[] = {0.1f, 0.3f, 0.5f};
+    static const float kAttacks[] = {0.5f, 0.3f, 0.1f};
     std::vector<Measured> cases;
 
     for (int i = 0; i < 3; ++i)
@@ -928,10 +934,9 @@ SensRowResult checkEnvAdr(const Mutator& mutate = {})
         cases.push_back(m);
     }
 
-    // La serie es decreciente: `sweepDensified` sin orden devuelve el salto
-    // de menor valor absoluto entre pares, que es el margen que se exige.
-    SensRowResult row = sweepDensified(cases, MeasuredMetric::attackRms, false);
-    row.minDelta      = std::abs(row.minDelta);
+    // De ataque largo a corto: attackRms sube. El orden estricto fija el signo
+    // (ataque arriba -> RMS abajo) y evita el abs de un barrido sin direccion.
+    SensRowResult row = sweepDensified(cases, MeasuredMetric::attackRms, true);
     return row;
 }
 
@@ -961,7 +966,7 @@ public:
             basePassed.add(id);
         const juce::String status = decision.ok ? "ok" : "fallo";
         logMessage("SENS_ROW," + juce::String(id) + "," + status + "," + metricName(row.decidingMetric) + "," + num(row.minMovedValue, 6) + "," + num(row.minDelta, 6) + "," + (decision.ok ? "" : decision.detail));
-        expect(decision.ok, juce::String(title) + ": " + (decision.detail.isEmpty() ? row.detail() : decision.detail));
+        expect(decision.ok, juce::String(title) + ": " + decision.detail);
     }
 
     void checkLedger(const juce::StringArray& ran)
@@ -1043,8 +1048,8 @@ public:
              [](SynthParams& p, int) { p.pwmMode = 1; }, &checkPwmMode},
             {"chorus_modo_ignorado", "chorus", "chorus",
              [](SynthParams& p, int) { p.chorusMode = 0; }, &checkChorus},
-            {"env_attack_ignorada", "env_adr", "env_adr",
-             [](SynthParams& p, int) { p.attack = 0.005f; }, &checkEnvAdr},
+            {"env_attack_ignorada", "env_attack", "env_attack",
+             [](SynthParams& p, int) { p.attack = 0.005f; }, &checkEnvAttack},
             {"pulso_forzado_a_sierra", "pulse", "pulse",
              [](SynthParams& p, int) { p.pulseOn = false; p.sawOn = true; }, &checkPulse},
         };
@@ -1077,13 +1082,13 @@ public:
         runRow("pwm_mode", "MODE PWM: LFO, MAN y ENV dan huellas distintas", &checkPwmMode, ran, basePassed);
         runRow("chorus", "CHORUS 0/I/II: RMS y zcr suben, centroide baja", &checkChorus, ran, basePassed);
         runRow("pulse", "PULSO frente a SIERRA: mas cruces y otro centroide", &checkPulse, ran, basePassed);
-        runRow("env_adr", "ENV ADSR: ataque arriba baja la subida del envolvente", &checkEnvAdr, ran, basePassed);
+        runRow("env_attack", "ENV ATTACK: ataque arriba baja la subida del envolvente", &checkEnvAttack, ran, basePassed);
 
-        // Polifonía: seis puertas activas, la séptima se descarta (no-steal) y el
+        // Polifonía: seis puertas activas, la séptima roba la voz más antigua (ROM 8049) y el
         // note-off devuelve la voz al pool. El acorde no comparte armónicos entre
         // notas, así que cada fundamental se mide dentro de la mezcla.
         {
-            beginTest("Polifonia 6: seis voces, la septima se descarta y el note-off libera");
+            beginTest("Polifonia 6: seis voces, la septima roba la mas antigua y el note-off libera");
             ran.add("poly");
 
             static constexpr int kNotes[]   = {58, 60, 62, 64, 66, 68};
@@ -1107,27 +1112,30 @@ public:
             expect(presence(before, kNotes[0], 0.35, kWindow) > 0.0,
                    "la fundamental de la nota 58 suena en el acorde");
 
-            // Séptima tecla con las seis puertas activas: se descarta y no roba
-            // ninguna de las que suenan. La prueba es acustica: la fundamental de
-            // la septima no aparece en la mezcla.
+            // Séptima tecla con las seis puertas activas: entra y roba la voz
+            // más antigua (kNotes[0] = 58) según la máquina de estados de la ROM 8049.
             rig.engine.noteOn(1, 51, 0.8f);
 
             std::vector<float> after;
             rig.render(after, (int)(RenderRig::kSampleRate * 0.3));
 
-            const double discardedNote = presence(after, 51, 0.05, kWindow);
-            const double discardedRef  = presence(after, kNotes[0], 0.05, kWindow);
+            const double stolenNewNote = presence(after, 51, 0.05, kWindow);
+            const double stolenOldNote = presence(after, kNotes[0], 0.05, kWindow);
+            const double referenceNote = presence(after, kNotes[1], 0.05, kWindow);
 
-            expect(discardedNote < 0.05 * discardedRef,
-                   "la septima tecla no suena con las seis puertas ocupadas: " + num(discardedNote, 4) + " frente a " + num(discardedRef, 4));
+            expect(stolenNewNote > 0.1 * referenceNote,
+                   "la septima tecla suena robando la mas antigua (ROM 8049): " + num(stolenNewNote, 4));
+            expect(stolenOldNote < 0.1 * referenceNote,
+                   "la voz mas antigua (nota 58) fue robada: " + num(stolenOldNote, 4));
 
             // Los cocientes se acumulan para que el registro deje el margen
             // real de cada voz frente al umbral de robo, no solo el veredicto.
             juce::String ratios;
             double minRatio = 1.0e9;
 
-            for (const int note : kNotes)
+            for (size_t i = 1; i < 6; ++i)
             {
+                const int note     = kNotes[i];
                 const double ratio = presence(after, note, 0.05, kWindow) / juce::jmax(1.0e-12, presence(before, note, 0.35, kWindow));
 
                 minRatio = juce::jmin(minRatio, ratio);
@@ -1137,10 +1145,10 @@ public:
                        "la nota " + juce::String(note) + " no se roba: " + num(ratio, 2));
             }
 
-            // Note-off: con release corta la voz soltada sale del pool y su
+            // Note-off: con release corta la voz 51 soltada sale del pool y su
             // fundamental desaparece.
             rig.params.release = 0.02f;
-            rig.engine.noteOff(1, kNotes[0], 0.0f);
+            rig.engine.noteOff(1, 51, 0.0f);
 
             std::vector<float> tail;
             rig.render(tail, (int)(RenderRig::kSampleRate * 0.25));
@@ -1148,25 +1156,20 @@ public:
             // Misma ventana que en `after`: la magnitud Goertzel escala con la
             // longitud de la ventana, así que comparar longitudes distintas no
             // diría nada.
-            const double noteOffRatio = presence(tail, kNotes[0], 0.05, kWindow) / juce::jmax(1.0e-12, presence(after, kNotes[0], 0.05, kWindow));
+            const double noteOffRatio = presence(tail, 51, 0.05, kWindow) / juce::jmax(1.0e-12, presence(after, 51, 0.05, kWindow));
 
             expect(noteOffRatio < 0.2,
                    "el note-off apaga la nota soltada");
 
-            // Una sola linea con los seis cocientes de robo y el del note-off:
+            // Una sola linea con los cinco cocientes de no-robo y el del note-off:
             // el margen frente a 0,5/0,2 queda en el registro sin recompilar.
             logMessage("SENS_POLY," + ratios + ",noteoff=" + num(noteOffRatio, 3) + ",minrobo=" + num(minRatio, 3) + ",umbrales=0.5/0.2");
 
             // El note-off devuelve la voz al pool. La prueba es audible y no
             // depende del asignador: terminados los seis releases el motor queda
-            // en silencio y seis teclas nuevas tienen que sonar las seis. Con la
-            // politica no-steal, una voz que no hubiera vuelto al pool dejaria
-            // muda a la ultima tecla.
-            for (const int note : kNotes)
-            {
-                if (note != kNotes[0])
-                    rig.engine.noteOff(1, note, 0.0f);
-            }
+            // en silencio y seis teclas nuevas tienen que sonar las seis.
+            for (size_t i = 1; i < 6; ++i)
+                rig.engine.noteOff(1, kNotes[i], 0.0f);
 
             std::vector<float> silence;
             rig.render(silence, (int)(RenderRig::kSampleRate * 0.25));
@@ -1411,6 +1414,32 @@ public:
                     expect(std::abs(cents) <= kTuneCents,
                            key + ": " + num(measured, 2) + " Hz frente a " + num(expected, 2) + " Hz son " + num(cents, 2) + " cents (tope " + num(kTuneCents, 1) + ")");
                 }
+        }
+
+        {
+            beginTest("veredicto: una guarda con detalle falla aunque el barrido mueva");
+
+            SensRowResult row;
+            row.minDelta       = 1.0;
+            row.minMovedValue  = 100.0;
+            row.decidingMetric = MeasuredMetric::centroid;
+
+            expect(decisionFromSweep(row, kDistinct).ok,
+                   "sin guarda, el mismo delta por encima del minimo pasa");
+
+            row.customDetail   = "guarda sintetica";
+            const auto guarded = decisionFromSweep(row, kDistinct);
+            expect(!guarded.ok, "una fila con customDetail no puede salir ok por minDelta");
+            expect(guarded.detail.contains("guarda sintetica"),
+                   "el detalle de la guarda se conserva en el veredicto");
+
+            row.minDelta               = 0.0;
+            const auto guardedAndShort = decisionFromSweep(row, kDistinct);
+            expect(!guardedAndShort.ok, "la guarda sigue decidiendo con el delta por debajo");
+            expect(guardedAndShort.detail.contains("guarda sintetica"),
+                   "la guarda no se pierde cuando tambien falla el delta");
+            expect(guardedAndShort.detail.contains("el efecto medido"),
+                   "el delta se conserva junto al detalle de la guarda");
         }
 
         checkLedger(ran);

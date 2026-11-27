@@ -538,6 +538,21 @@ inline juce::StringArray checkManifestBaseline(const BaselineManifestEntry& entr
     return problems;
 }
 
+/** Problemas de la version del motor declarada frente a la build actual. */
+inline juce::StringArray checkBuildVersion(const juce::String& declared, const juce::String& actual)
+{
+    juce::StringArray problems;
+
+    if (declared.isEmpty())
+        problems.add("no declara buildVersion");
+    else if (actual.isEmpty())
+        problems.add("la build actual no declara JUNO_BUILD_VERSION");
+    else if (declared != actual)
+        problems.add("buildVersion declarada '" + declared + "' != build actual '" + actual + "' (la linea base no la genero esta build)");
+
+    return problems;
+}
+
 /** Problemas de la configuracion de generacion frente a la real del rig. */
 inline juce::StringArray checkManifestGeneration(const BaselineManifestEntry& entry,
                                                  const GenerationConfig& actual)
@@ -549,12 +564,7 @@ inline juce::StringArray checkManifestGeneration(const BaselineManifestEntry& en
         return std::abs(a - b) <= tol;
     };
 
-    if (declared.buildVersion.isEmpty())
-        problems.add("no declara buildVersion");
-    else if (actual.buildVersion.isEmpty())
-        problems.add("la build actual no declara JUNO_BUILD_VERSION");
-    else if (declared.buildVersion != actual.buildVersion)
-        problems.add("buildVersion declarada '" + declared.buildVersion + "' != build actual '" + actual.buildVersion + "' (la linea base no la genero esta build)");
+    problems.addArray(checkBuildVersion(declared.buildVersion, actual.buildVersion));
 
     if (!sameD(declared.sampleRate, actual.sampleRate, 1.0e-9))
         problems.add("sampleRate declarado " + juce::String(declared.sampleRate, 1) + " != rig " + juce::String(actual.sampleRate, 1));

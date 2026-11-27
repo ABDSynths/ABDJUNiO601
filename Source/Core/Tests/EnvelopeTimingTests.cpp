@@ -14,7 +14,7 @@ public:
         env.setSampleRate(44100.0);
         env.setMode(ADSRMode::kJ106);
         env.setMcuRate(4.2335f); // valor por defecto de la calibracion
-        env.setDacSteps(1024.0f);
+        env.setDacSteps(256.0f); // 8-bit DAC de salida del 106
         env.setSlewMs(0.0f);
         env.setGateMode(false);
         env.setAttackRaw(attackRaw);

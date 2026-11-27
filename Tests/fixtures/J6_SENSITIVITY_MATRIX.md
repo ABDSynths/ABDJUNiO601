@@ -66,7 +66,7 @@ cobertura.
 | `vcf_lfo` | VCF LFO | dispersión de `centroid` | crece | pendiente |
 | `vcf_kybd` | VCF KYBD | `zcr` | depende de la nota | pendiente (hace falta otra nota) |
 | `vca_mode` | VCA ENV/GATE | RMS de la cola | GATE no deja cola | pendiente |
-| `env_adr` | ENV A/D/S/R | `attackRms` | attack arriba baja el RMS de la subida | **cubierto** |
+| `env_attack` | ENV ATTACK | `attackRms` | attack arriba baja el RMS de la subida; decay, sustain y release pendientes | **cubierto** |
 | `chorus` | CHORUS 0/I/II | RMS, `centroid` y `zcr` | RMS/`zcr` suben y `centroid` baja en off → I → II; los tres distintos | **cubierto** |
 | `noise` | NOISE | RMS y `centroid` | suben | pendiente |
 | `octave_transpose` | OCTAVE TRANSPOSE | — | no existe parámetro en el motor | pendiente |
@@ -84,7 +84,7 @@ falla, y corrida sin declarar también.
 
 | id | Qué mide | Invariante | Estado |
 |---|---|---|---|
-| `poly` | presencia de la fundamental de cada voz (Goertzel) y conteo de voces | 6 notas dan 6 voces y las seis suenan; con las seis puertas activas la 7.ª se descarta (`no-steal`) y ninguna de las seis se roba; el note-off apaga la suya y devuelve la voz al pool | **cubierto** |
+| `poly` | presencia de la fundamental de cada voz (Goertzel) y conteo de voces | 6 notas dan 6 voces y las seis suenan; con las seis puertas activas la 7.ª roba la más antigua (ROM 8049) y las otras cinco se mantienen; el note-off apaga la suya y devuelve la voz al pool | **cubierto** |
 | `clicks` | pico de las muestras (impulso DC), RMS de la cola y `centroid` | note-on entrega impulso DC no nulo; note-off baja el RMS; un cambio en caliente de chorus o VCF mueve el centroide | **cubierto** |
 
 ## Filas implementadas
@@ -126,7 +126,7 @@ fila base ya falla, su "muerte" no demuestra nada y también se reporta.
 
 | Mutante | Bloque | Qué rompe | Fila que lo mata | Estado |
 |---|---|---|---|---|
-| `hpf_fraccion_ignorada` | HPF | `hpfFreqFine = 0` | `hpf`: el par 0,34/0,66 da el mismo centroide | ejecutado en el test |
+| `hpf_fraccion_ignorada` | HPF | `hpfFreqFine = 0` | `hpf`: el par 0,34/0,66 da el mismo centroide | muerto (auditoría verde) |
 | `hpf_corte_fijo` | HPF | `hpfFreq = 3`, fracción 0 | `hpf`: los cuatro puntos dan el mismo centroide | ejecutado |
 | `hpf_fraccion_invertida` | HPF | `hpfFreqFine = 1 − fine` | `hpf`: la fracción alta da menos centroide que la baja | ejecutado |
 | `sub_nivel_ignorado` | SUB | `subOscLevel = 0` | `sub`: la banda no sube | ejecutado |
@@ -134,7 +134,7 @@ fila base ya falla, su "muerte" no demuestra nada y también se reporta.
 | `pwm_man_profundidad_ignorada` | PWM | `pwmAmount = 0` | `pwm`: 0 / 50 / 100 dan el mismo centroide | ejecutado |
 | `pwm_modo_ignorado` | MODE PWM | `pwmMode = 1` (MAN) | `pwm_mode`: LFO, MAN y ENV dan la misma huella | ejecutado |
 | `chorus_modo_ignorado` | CHORUS | `chorusMode = 0` | `chorus`: los tres modos dan la misma huella | ejecutado |
-| `env_attack_ignorada` | ENV A/D/S/R | `attack = 0,005` | `env_adr`: las tres posiciones dan el mismo ataque | ejecutado |
+| `env_attack_ignorada` | ENV ATTACK | `attack = 0,005` | `env_attack`: las tres posiciones dan el mismo ataque | ejecutado |
 | `pulso_forzado_a_sierra` | PULSO | `pulseOn = false`, `sawOn = true` | `pulse`: no hay más cruces que la sierra | ejecutado |
 
 Mutantes que no se pueden reproducir sin tocar el DSP (quedan como auditoría

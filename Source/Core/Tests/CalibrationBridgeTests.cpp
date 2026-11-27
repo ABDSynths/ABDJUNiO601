@@ -1,9 +1,10 @@
 #define JUCE_UNIT_TESTS 1
 #include <JuceHeader.h>
 
+#include <algorithm>
 #include <vector>
 
-#include "../../UI/WebView/CalibrationBridgeAction.h"
+#include "../../UI/WebView/CalibrationBridgeDispatch.h"
 #include "CalibrationTestHelpers.h"
 #include "TestRepoFile.h"
 
@@ -14,8 +15,9 @@
  * ninguna ejecutaba lo que hay entre la UI y ese metodo: el nombre exacto de la
  * accion, el evento que recibe la UI y el payload `ok`/`pending`. Un cambio de
  * nombre o de evento dejaba el boton sin efecto y la suite en verde. Aqui se
- * ejecuta la misma funcion que usa `BridgeService::serviceAction()` y se
- * comprueba tambien el extremo JS, que es quien envia la accion.
+ * despacha por la tabla del bridge (`CalibrationBridgeDispatch`), que es la que
+ * consulta `BridgeService::serviceAction()` y la unica que guarda los nombres,
+ * y se comprueba tambien el extremo JS, que es quien envia la accion.
  */
 class JunoCalibrationBridgeTests : public juce::UnitTest
 {
@@ -124,26 +126,16 @@ public:
                    "la UI debe leer pending del payload");
         }
 
-        beginTest("La UI cablea las cinco clearCustom*Table y el badge de estado");
+        beginTest("La UI consume el estado y el borrado de las tablas personalizadas");
         {
             const auto uiFile = test_support::requireRepoFile(
                 *this, "Source/UI/WebUI/ui-modals.js",
-                "cableado JS de las tablas personalizadas");
+                "consumidores JS del estado de las tablas");
             if (!uiFile.existsAsFile())
                 return;
 
             const juce::String ui = compact(uiFile.loadFileAsString());
 
-            for (const char* action : {"clearCustomDacTable", "clearCustomVcaTable",
-                                       "clearCustomLfoSpeedTable", "clearCustomLfoRampTable",
-                                       "clearCustomSubLevelTable"})
-            {
-                expect(ui.contains(juce::String("'") + action + "'"),
-                       juce::String("la UI debe enviar la accion ") + action);
-            }
-
-            expect(ui.contains("action:'calibrationTableState'"),
-                   "la UI debe pedir el estado real de las tablas al bridge");
             expect(ui.contains("listenEvent('onCustomTableState'"),
                    "la UI debe escuchar el estado real de las tablas");
             expect(ui.contains("listenEvent('onCustomTableCleared'"),
@@ -204,6 +196,174 @@ public:
                        juce::String("la tabla ") + key + " debe tener su boton CLEAR");
             }
         }
+
+        beginTest("La tabla de acciones es la unica fuente de los nombres");
+        {
+            std::vector<juce::String> names;
+
+            expect(BridgeService::calibrationActionCount > 0,
+                   "la tabla de acciones no puede estar vacia");
+
+            for (const auto& entry : BridgeService::calibrationActions)
+            {
+                const juce::String name(entry.name);
+
+                expect(name.isNotEmpty(), "ninguna entrada puede tener el nombre vacio");
+                expect(std::find(names.begin(), names.end(), name) == names.end(),
+                       "el nombre " + name + " no puede repetirse en la tabla");
+                names.push_back(name);
+            }
+
+            expect(BridgeService::findCalibrationAction("acceptRecoveredProfile") != nullptr,
+                   "la tabla conoce acceptRecoveredProfile");
+            expect(BridgeService::findCalibrationAction("clearCustomDacTable") != nullptr,
+                   "la tabla conoce clearCustomDacTable");
+            expect(BridgeService::findCalibrationAction("acceptRecoveredProfileX") == nullptr,
+                   "la tabla no conoce un nombre parecido");
+            expect(BridgeService::findCalibrationAction("") == nullptr,
+                   "la tabla no conoce la accion vacia");
+        }
+
+        beginTest("Cada accion que envia la UI de calibracion existe en la tabla");
+        {
+            const auto uiFile = test_support::requireRepoFile(
+                *this, "Source/UI/WebUI/ui-modals.js",
+                "acciones de calibracion que envia la UI");
+            if (!uiFile.existsAsFile())
+                return;
+
+            const juce::String ui = compact(uiFile.loadFileAsString());
+            // Las dos formas con que la UI nombra una accion: la que envia
+            // (`action:'x'`) y la que guarda en su tabla de estado
+            // (`clearAction:'x'`). Las dos tienen que existir en el bridge.
+            const juce::String needles[] = {"action:'", "clearAction:'"};
+            int seen                     = 0;
+
+            for (const auto& needle : needles)
+            {
+                const int before = seen;
+                int from         = 0;
+
+                for (;;)
+                {
+                    const int at = ui.indexOf(from, needle);
+
+                    if (at < 0)
+                        break;
+
+                    const int start = at + needle.length();
+                    const int end   = ui.indexOfChar(start, '\'');
+
+                    if (end < 0)
+                        break;
+
+                    const juce::String action = ui.substring(start, end);
+                    from                      = end + 1;
+                    ++seen;
+
+                    expect(BridgeService::findCalibrationAction(action) != nullptr,
+                           "la UI nombra " + action + " y la tabla del bridge no lo conoce");
+                }
+
+                expect(seen > before, "ui-modals.js debe usar la forma " + needle);
+            }
+        }
+
+        beginTest("La tabla cumple lo que declara sobre quien atiende cada accion");
+        {
+            const auto workDir = dir.getChildFile("bridge_table_owners");
+            workDir.deleteRecursively();
+            expect(workDir.createDirectory(), "se crea la carpeta aislada de la tabla");
+
+            const auto configFile = workDir.getChildFile("calibration.json");
+
+            for (const auto& entry : BridgeService::calibrationActions)
+            {
+                ScopedConfigCalibration cal(configFile);
+                cal.load();
+
+                juce::DynamicObject::Ptr args = new juce::DynamicObject();
+                args->setProperty("profile", 0);
+                args->setProperty("id", "sawMixAmp");
+                args->setProperty("category", "amp");
+                args->setProperty("voice", 0);
+
+                int dispatches     = 0;
+                const bool handled = BridgeService::handleCalibrationAction(
+                    entry.id, *args, cal,
+                    [&dispatches](const juce::String&, const juce::var&) { ++dispatches; });
+
+                const juce::String name(entry.name);
+
+                expect(handled == entry.handledHere,
+                       name + " declara handledHere=" + (entry.handledHere ? "true" : "false") + " y el handler devuelve " + (handled ? "true" : "false"));
+
+                if (!entry.handledHere)
+                    expect(dispatches == 0,
+                           name + " la atiende el processor y la tabla no debe despachar nada");
+            }
+
+            workDir.deleteRecursively();
+        }
+
+        beginTest("Las acciones de calibracion se despachan por la tabla");
+        {
+            const auto workDir = dir.getChildFile("bridge_table_dispatch");
+            workDir.deleteRecursively();
+            expect(workDir.createDirectory(), "se crea la carpeta aislada del despacho");
+
+            const auto configFile = workDir.getChildFile("calibration.json");
+
+            ScopedConfigCalibration cal(configFile);
+            cal.load();
+
+            const float factory = cal.getValue("sawMixAmp");
+            const float moved   = factory > 0.5f ? 0.25f : 0.75f;
+
+            cal.setValue("sawMixAmp", moved);
+            const auto resetAll = dispatch(cal, "resetToFactory");
+            expect(resetAll.handled, "resetToFactory se atiende desde la tabla");
+            expectWithinAbsoluteError(cal.getValue("sawMixAmp"), factory, 1.0e-4f,
+                                      "resetToFactory devuelve el parametro a fabrica");
+
+            cal.setValue("sawMixAmp", moved);
+            juce::DynamicObject::Ptr resetArgs = new juce::DynamicObject();
+            resetArgs->setProperty("id", "sawMixAmp");
+            const auto resetOne = dispatch(cal, "resetParam", resetArgs);
+            expect(resetOne.handled, "resetParam se atiende desde la tabla");
+            expectWithinAbsoluteError(cal.getValue("sawMixAmp"), factory, 1.0e-4f,
+                                      "resetParam devuelve solo ese parametro a fabrica");
+
+            const auto cleared = dispatch(cal, "clearCustomDacTable");
+            expect(cleared.handled, "clearCustomDacTable se atiende desde la tabla");
+            expect(cleared.dispatches.size() == 1, "y despacha exactamente un evento");
+
+            if (cleared.dispatches.size() == 1)
+            {
+                expect(cleared.dispatches.front().event == "onCustomTableCleared",
+                       "el evento es onCustomTableCleared");
+                auto* payload = cleared.dispatches.front().payload.getDynamicObject();
+                expect(payload != nullptr && payload->getProperty("table").toString() == "dacHz",
+                       "el payload dice que tabla se borro");
+            }
+
+            const auto state = dispatch(cal, "calibrationTableState");
+            expect(state.handled, "calibrationTableState se atiende desde la tabla");
+            auto* tableState = state.payload();
+            expect(tableState != nullptr, "y despacha un unico objeto de estado");
+
+            if (tableState != nullptr)
+                for (const char* key : {"dacHz", "vcaGain", "lfoSpeed", "lfoRamp", "subLevel"})
+                    expect(tableState->hasProperty(key),
+                           juce::String("el estado de las tablas lleva ") + key);
+
+            const auto ownedByProcessor = dispatch(cal, "toggleRecord");
+            expect(!ownedByProcessor.handled, "toggleRecord la atiende el processor, no la tabla");
+            expect(ownedByProcessor.dispatches.empty(),
+                   "y la tabla no despacha nada por ella");
+
+            workDir.deleteRecursively();
+        }
     }
 
 private:
@@ -225,12 +385,30 @@ private:
         }
     };
 
-    /** Ejecuta el cableado con la accion dada y recoge lo despachado. */
-    static ActionRun dispatch(CalibrationSettings& cal, const juce::String& action)
+    /** Despacha la accion por la tabla real del bridge, la misma que consulta
+        `BridgeService::serviceAction()`, y recoge lo despachado. Un nombre que
+        cambie en la tabla deja de encontrarse aqui. */
+    static ActionRun dispatch(CalibrationSettings& cal, const juce::String& action,
+                              juce::DynamicObject* args = nullptr)
     {
         ActionRun run;
-        run.handled = BridgeService::handleAcceptRecoveredProfile(
-            action,
+
+        const auto* entry = BridgeService::findCalibrationAction(action);
+
+        if (entry == nullptr)
+            return run;
+
+        juce::DynamicObject::Ptr ownedArgs;
+
+        if (args == nullptr)
+        {
+            ownedArgs = new juce::DynamicObject();
+            args      = ownedArgs.get();
+        }
+
+        run.handled = BridgeService::handleCalibrationAction(
+            entry->id,
+            *args,
             cal,
             [&run](const juce::String& event, const juce::var& payload) {
                 run.dispatches.push_back({event, payload});

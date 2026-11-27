@@ -74,7 +74,7 @@ public:
             for (int b = 0; b < blocks; ++b)
             {
                 buffer.clear();
-                engine.process(params, buffer, 512, false);
+                engine.process(params, buffer, 512, false, abd::synth::LfoTriggerMode::kAuto);
 
                 for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
                     for (int i = 0; i < 512; ++i)
@@ -92,7 +92,7 @@ public:
             for (int b = 0; b < blocks; ++b)
             {
                 buffer.clear();
-                engine.process(params, buffer, 512, false);
+                engine.process(params, buffer, 512, false, abd::synth::LfoTriggerMode::kAuto);
 
                 for (int i = 0; i < 512; ++i)
                 {
@@ -114,7 +114,7 @@ public:
             for (int b = 0; b < blocks; ++b)
             {
                 buffer.clear();
-                engine.process(params, buffer, 512, false);
+                engine.process(params, buffer, 512, false, abd::synth::LfoTriggerMode::kAuto);
 
                 for (int i = 0; i < 512; ++i)
                 {

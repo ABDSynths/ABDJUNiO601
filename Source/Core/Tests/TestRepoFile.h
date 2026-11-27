@@ -345,13 +345,17 @@ inline const std::vector<RepoArtifact>& declaredArtifacts()
 {
     static const std::vector<RepoArtifact> table{
         {"Tests/fixtures/Juno60.csv", ArtifactPolicy::repo},
-        // De los perfiles de calibracion solo `v1.json` lo pide una prueba
-        // (`CalibrationMigrationTests`, via `requireFixture`), asi que es el
-        // unico que el gate exige a un clon limpio. Los demas (v2..v5, el
-        // congelado y `expected.json`) viajan con el codigo como historico del
-        // formato, pero no se declaran: nadie los consume y declararlos `repo`
-        // prometeria un contrato que ninguna prueba mide.
+        // Perfiles de calibracion: `expected.json` declara los valores que tiene
+        // que producir cada fixture y `CalibrationMigrationTests` recorre la
+        // matriz completa (v1..v5) y el congelado con `libraryPath`. Si una
+        // prueba los consume, el gate los exige a un clon limpio.
+        {"Tests/fixtures/calibration/expected.json", ArtifactPolicy::repo},
         {"Tests/fixtures/calibration/v1.json", ArtifactPolicy::repo},
+        {"Tests/fixtures/calibration/v2.json", ArtifactPolicy::repo},
+        {"Tests/fixtures/calibration/v3.json", ArtifactPolicy::repo},
+        {"Tests/fixtures/calibration/v4.json", ArtifactPolicy::repo},
+        {"Tests/fixtures/calibration/v5.json", ArtifactPolicy::repo},
+        {"Tests/fixtures/calibration/v5_frozen.json", ArtifactPolicy::repo},
         {"Tests/baseline/render_baseline.csv", ArtifactPolicy::repo},
         {"Tests/baseline/j60_patches_baseline.csv", ArtifactPolicy::repo},
         {"Tests/baseline/baseline_manifest.json", ArtifactPolicy::repo},

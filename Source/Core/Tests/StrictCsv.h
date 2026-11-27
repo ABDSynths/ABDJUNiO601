@@ -18,14 +18,16 @@ namespace test_support
 //   - las lineas en blanco y los comentarios `#` no son filas y no cuentan;
 //   - la primera linea util es la cabecera, con el ancho exacto esperado;
 //   - cada fila tiene EXACTAMENTE ese ancho: ni una columna de mas ni de menos;
-//   - la columna indice no puede estar vacia ni repetirse;
+//   - la columna indice se elige en la spec y no puede estar vacia ni repetirse;
 //   - cualquier incumplimiento es un error con el numero de linea.
-// No existe ninguna ruta que descarte una fila en silencio.
+//
+// El ancho se declara, no se deduce: la cabecera es tan parte del contrato como
+// las filas. Ninguna ruta descarta una fila en silencio.
 // ============================================================================
 
 struct StrictCsvSpec
 {
-    int expectedColumns = 0; // 0 = se toma el ancho de la cabecera
+    int expectedColumns = 0; // obligatorio (> 0): ancho exacto de cabecera y filas
     int indexColumn     = 0;
     juce::String label; // nombre para los mensajes (por defecto, el del fichero)
 };
@@ -52,6 +54,16 @@ inline StrictCsvResult readStrictCsv(const juce::File& file, const StrictCsvSpec
         return result;
     };
 
+    // Las lineas en blanco y los comentarios se saltan igual antes y despues de
+    // la cabecera: el criterio vive en un solo sitio.
+    const auto isNoise = [](const juce::String& line) {
+        const auto trimmed = line.trim();
+        return trimmed.isEmpty() || trimmed.startsWith("#");
+    };
+
+    if (spec.expectedColumns <= 0)
+        return fail("no se declaro el ancho esperado");
+
     if (!file.existsAsFile())
         return fail("no existe el fichero");
 
@@ -61,8 +73,7 @@ inline StrictCsvResult readStrictCsv(const juce::File& file, const StrictCsvSpec
     int headerLine = -1;
     for (int i = 0; i < lines.size(); ++i)
     {
-        const auto trimmed = lines[i].trim();
-        if (trimmed.isEmpty() || trimmed.startsWith("#"))
+        if (isNoise(lines[i]))
             continue;
 
         headerLine = i;
@@ -76,28 +87,27 @@ inline StrictCsvResult readStrictCsv(const juce::File& file, const StrictCsvSpec
     for (auto& header : result.headers)
         header = header.trim();
 
-    const int width = spec.expectedColumns > 0 ? spec.expectedColumns
-                                               : result.headers.size();
+    const int width = spec.expectedColumns;
 
     if (result.headers.size() != width)
         return fail("cabecera de " + juce::String(result.headers.size()) + " columnas, se esperaban " + juce::String(width));
+
+    // La columna indice se comprueba una sola vez, contra el ancho ya validado.
+    if (spec.indexColumn < 0 || spec.indexColumn >= width)
+        return fail("columna indice " + juce::String(spec.indexColumn) + " fuera de rango (" + juce::String(width) + " columnas)");
 
     juce::StringArray seenIndex;
 
     for (int i = headerLine + 1; i < lines.size(); ++i)
     {
-        const auto trimmed = lines[i].trim();
-        if (trimmed.isEmpty() || trimmed.startsWith("#"))
+        if (isNoise(lines[i]))
             continue;
 
         const int line                = i + 1;
-        const juce::StringArray cells = juce::StringArray::fromTokens(trimmed, ",", "\"");
+        const juce::StringArray cells = juce::StringArray::fromTokens(lines[i].trim(), ",", "\"");
 
         if (cells.size() != width)
             return fail("linea " + juce::String(line) + ": " + juce::String(cells.size()) + " columnas, se esperaban " + juce::String(width));
-
-        if (spec.indexColumn < 0 || spec.indexColumn >= cells.size())
-            return fail("linea " + juce::String(line) + ": columna indice fuera de rango");
 
         const auto index = cells[spec.indexColumn].trim();
         if (index.isEmpty())

@@ -31,21 +31,29 @@ public:
         : juce::UnitTest("Calibration profile migration", "JunoPersistence") {}
 
 private:
-    /** Perfil anterior al reparto por modelo: los tres valores del coro I con
-        sus copias y el II ya en 3.3. */
-    static juce::File writeProfile(const juce::File& dir, const juce::String& name,
-                                   float delayIJ6, float delayIJ60, float delayIJ106,
-                                   int version)
+    /** Copia un fixture de `Tests/fixtures/calibration/` a la ruta de config de
+        la prueba. Son perfiles reales de un Juno-106, asi que se cargan con
+        `load()` y no con `importProfile()`: la migracion y la herencia son las
+        mismas en cualquier modelo y el import rechazaria los demas builds por
+        `model_mismatch`. Devuelve un File invalido si el fixture falta (fallo, o
+        omision con `JUNO_ALLOW_MISSING_FIXTURES=1`). */
+    juce::File fixtureAsConfig(const juce::File& dir, const char* fixtureName,
+                               const juce::String& configName)
     {
-        juce::DynamicObject::Ptr values = new juce::DynamicObject();
-        values->setProperty("chorusDelayI_J6", delayIJ6);
-        values->setProperty("chorusDelayI_J60", delayIJ60);
-        values->setProperty("chorusDelayI_J106", delayIJ106);
-        values->setProperty("chorusDelayII_J6", 3.3);
-        values->setProperty("chorusDelayII_J60", 3.3);
-        values->setProperty("chorusDelayII_J106", 3.3);
+        const auto fixture = test_support::requireFixture(
+            juce::String("Tests/fixtures/calibration/") + fixtureName);
 
-        return writeFlatProfile(dir, name, *values, version);
+        if (fixture.missing)
+        {
+            expect(fixture.skipAllowed, fixture.message);
+            return {};
+        }
+
+        const auto configFile = dir.getChildFile(configName);
+        configFile.deleteFile();
+        expect(fixture.file.copyFileTo(configFile),
+               juce::String(fixtureName) + ": el fixture se copia a la ruta de config");
+        return configFile;
     }
 
     void migratesV1Fixture(const juce::File& dir)
@@ -81,6 +89,218 @@ private:
                 expectWithinAbsoluteError(cal.getValueForModel("chorusDelayI", model),
                                           3.3f, 1.0e-4f,
                                           "el fixture v1 migra a 3.3 (modelo " + juce::String(model) + ")");
+
+            // expected.json solo declara el coro en v1; el fixture tambien trae
+            // `sawMixAmp` como id base, que la herencia reparte a las copias.
+            for (int model = 0; model <= 2; ++model)
+                expectWithinAbsoluteError(cal.getValueForModel("sawMixAmp", model), 0.55f, 1.0e-4f,
+                                          "el fixture v1 hereda sawMixAmp 0.55 (modelo " + juce::String(model) + ")");
+        }
+    }
+
+    void calibrationProfileDefaultFollowsBuild(const juce::File& dir)
+    {
+        beginTest("El default de calibrationProfile identifica el build");
+        {
+            // Tabla literal, no derivada de la misma formula que el codigo: si
+            // una rama de `buildParameterList()` cambia de perfil, este caso lo
+            // dice aunque el resto de la suite siga en verde. El build trae
+            // `JUNO_TARGET_MODEL` por `add_compile_definitions`, el mismo valor
+            // que compila `CalibrationSettings.cpp`.
+            struct Expected
+            {
+                int targetModel; // JUNO_TARGET_MODEL del build
+                const char* name;
+                float profile;
+            };
+
+            const Expected expected[] = {
+                {0, "Super Six", 3.0f},
+                {1, "J-106", 2.0f},
+                {2, "J-60", 1.0f},
+                {3, "J-6", 0.0f},
+            };
+
+            const int buildModel  = (int)JUNO_TARGET_MODEL;
+            const Expected* match = nullptr;
+
+            for (const auto& candidate : expected)
+                if (candidate.targetModel == buildModel)
+                    match = &candidate;
+
+            expect(match != nullptr,
+                   "JUNO_TARGET_MODEL=" + juce::String(buildModel) + " no tiene perfil esperado en la tabla");
+
+            if (match == nullptr)
+                return;
+
+            const auto configFile = dir.getChildFile("profile_default_config.json");
+            configFile.deleteFile();
+
+            ScopedConfigCalibration cal(configFile);
+
+            const auto* profile = cal.getParam("calibrationProfile");
+            expect(profile != nullptr, "existe el parametro calibrationProfile");
+
+            if (profile == nullptr)
+                return;
+
+            const juce::String build(match->name);
+
+            expectWithinAbsoluteError(profile->defaultValue, match->profile, 1.0e-6f,
+                                      "el default de " + build + " es " + juce::String(match->profile));
+            expectWithinAbsoluteError(profile->currentValue, match->profile, 1.0e-6f,
+                                      "el build arranca en su perfil sin calibration.json");
+
+            // Un perfil fraccionario no seria un perfil: el parametro es entero.
+            expect(profile->isInteger, "calibrationProfile es un parametro entero");
+        }
+    }
+
+    void fixtureMatrixMatchesExpectedValues(const juce::File& dir)
+    {
+        beginTest("Los fixtures v1..v5 cargan los valores que declara expected.json");
+        {
+            // `expected.json` es la tabla de casos: que valores tiene que sacar
+            // cada perfil real de `Tests/fixtures/calibration/` al cargarlo.
+            const auto expected = test_support::requireFixture("Tests/fixtures/calibration/expected.json");
+
+            if (expected.missing)
+            {
+                expect(expected.skipAllowed, expected.message);
+                return;
+            }
+
+            // El `var` del parseo tiene que sobrevivir a la consulta: pedir el
+            // `DynamicObject` de un temporal deja el puntero colgando.
+            const auto expectedJson = juce::JSON::parse(expected.file);
+            const auto* table       = expectedJson.getDynamicObject();
+            expect(table != nullptr, "expected.json es un objeto de casos");
+
+            if (table == nullptr)
+                return;
+
+            struct FixtureCase
+            {
+                const char* key;
+                const char* file;
+            };
+
+            const FixtureCase cases[] = {
+                {"v1", "v1.json"},
+                {"v2", "v2.json"},
+                {"v3", "v3.json"},
+                {"v4", "v4.json"},
+                {"v5", "v5.json"},
+            };
+
+            for (const auto& c : cases)
+            {
+                const juce::String name(c.key);
+                const auto fixture =
+                    test_support::requireFixture("Tests/fixtures/calibration/" + juce::String(c.file));
+
+                if (fixture.missing)
+                {
+                    expect(fixture.skipAllowed, fixture.message);
+                    continue;
+                }
+
+                // Por nombre, no por `getProperty(const char*)`: el `var` de
+                // cada caso es un objeto y se busca su entrada en la tabla.
+                juce::var entryVar;
+                for (const auto& candidate : table->getProperties())
+                    if (candidate.name.toString() == name)
+                        entryVar = candidate.value;
+
+                juce::StringArray rootKeys;
+                for (const auto& candidate : table->getProperties())
+                    rootKeys.add(candidate.name.toString());
+
+                const auto* entry = entryVar.getDynamicObject();
+                expect(entry != nullptr,
+                       name + ": expected.json declara el caso (claves: " + rootKeys.joinIntoString(",") + ")");
+
+                if (entry == nullptr)
+                    continue;
+
+                const auto configFile = dir.getChildFile("fixture_" + name + "_config.json");
+                configFile.deleteFile();
+                expect(fixture.file.copyFileTo(configFile), name + ": se copia el fixture");
+
+                ScopedConfigCalibration cal(configFile);
+                cal.load();
+
+                for (const auto& property : entry->getProperties())
+                {
+                    const auto id    = property.name.toString();
+                    const auto value = (float)(double)property.value;
+
+                    // La version se comprueba en el export: un v4 o un v5 sin
+                    // cambios no reescribe el fichero al cargarlo.
+                    if (id == "version")
+                        continue;
+
+                    if (id == "hasCustomDacTable")
+                    {
+                        expect(cal.hasCustomDacTable == (value != 0.0f),
+                               name + ": hasCustomDacTable tras cargar");
+                        continue;
+                    }
+
+                    expectWithinAbsoluteError(cal.getValue(id.toStdString()), value, 1.0e-4f,
+                                              name + ": " + id + " cargado");
+                }
+
+                // Migrado o no, un perfil exportado va en la version actual.
+                const auto exportFile = dir.getChildFile("fixture_" + name + "_export.json");
+                expect(cal.saveToPath(exportFile.getFullPathName().toStdString()),
+                       name + ": se exporta el perfil cargado");
+                expectEquals(versionOf(exportFile), (int)(double)entry->getProperty("version"),
+                             name + ": el export va en la version que declara expected.json");
+            }
+        }
+    }
+
+    void frozenProfileKeepsStringsAndTables(const juce::File& dir)
+    {
+        beginTest("v5_frozen: el perfil conserva su libraryPath y las tablas al recargar");
+        {
+            const auto fixture = test_support::requireFixture("Tests/fixtures/calibration/v5_frozen.json");
+
+            if (fixture.missing)
+            {
+                expect(fixture.skipAllowed, fixture.message);
+                return;
+            }
+
+            const auto configFile = dir.getChildFile("fixture_v5_frozen_config.json");
+            configFile.deleteFile();
+            expect(fixture.file.copyFileTo(configFile), "se copia v5_frozen a la ruta de config");
+
+            ScopedConfigCalibration cal(configFile);
+            cal.load();
+
+            expect(cal.getLibraryPath() == "/tmp/lib", "la ruta de _strings se lee al cargar");
+            expect(cal.hasCustomDacTable, "la tabla DAC del perfil queda activa");
+            expectWithinAbsoluteError(cal.getDacHz(0), 1.0f, 1.0e-4f, "la DAC cargada es la del perfil");
+            expectWithinAbsoluteError(cal.getDacHz(4095), 1.0f, 1.0e-4f, "y llega hasta el ultimo indice");
+
+            // Un guardado real (un valor cambiado) conserva `_strings` y las tablas.
+            cal.setValue("sawMixAmp_J6", 0.6f);
+
+            const auto saved     = juce::JSON::parse(configFile);
+            const auto* savedObj = saved.getDynamicObject();
+            const auto* strings =
+                savedObj != nullptr ? savedObj->getProperty("_strings").getDynamicObject() : nullptr;
+            const auto* tables =
+                savedObj != nullptr ? savedObj->getProperty("_tables").getDynamicObject() : nullptr;
+            const auto* dac = tables != nullptr ? tables->getProperty("dacHz").getDynamicObject() : nullptr;
+
+            expect(strings != nullptr && strings->getProperty("libraryPath").toString() == "/tmp/lib",
+                   "el guardado conserva libraryPath");
+            expect(dac != nullptr && (bool)dac->getProperty("enabled"),
+                   "el guardado conserva la tabla DAC activa");
         }
     }
 
@@ -145,51 +365,39 @@ private:
         }
     }
 
-    void loadsLegacyV2PerModel(const juce::File& dir)
+    void legacyV2FixtureMigratesChorus(const juce::File& dir)
     {
-        beginTest("Cargar un perfil v2 migra por modelo y lo deja guardado en v3");
+        beginTest("v2.json: el coro migra a 3.3 y el perfil queda guardado en la version actual");
         {
-            const auto legacyFile = writeProfile(dir, "legacy_v2.json",
-                                                 /*J6*/ 3.2f, /*J60*/ 2.8f, /*J106*/ 3.55f, 2);
-            const auto configFile = dir.getChildFile("legacy_config.json");
+            const auto configFile = fixtureAsConfig(dir, "v2.json", "fixture_v2_config.json");
+
+            if (!configFile.existsAsFile())
+                return;
 
             ScopedConfigCalibration cal(configFile);
+            cal.load();
 
-            expect(cal.loadFromPath(legacyFile.getFullPathName().toStdString()),
-                   "el perfil antiguo debe importarse");
+            // expected.json: v2 -> 3.3. El fixture trae el id base 3.2 y la
+            // herencia por modelo reparte el valor ya migrado a las tres copias.
+            for (int model = 0; model <= 2; ++model)
+                expectWithinAbsoluteError(cal.getValueForModel("chorusDelayI", model),
+                                          JunoConstants::kChorusDelayMs, 1.0e-4f,
+                                          "v2: el default 3.2 pasa a 3.3 (modelo " + juce::String(model) + ")");
 
-            expectWithinAbsoluteError(cal.getValueForModel("chorusDelayI", 0), JunoConstants::kChorusDelayMs,
-                                      1.0e-4f, "J6: el default 3.2 pasa a 3.3");
-            expectWithinAbsoluteError(cal.getValueForModel("chorusDelayI", 1), 2.8f, 1.0e-4f,
-                                      "J60: conserva su 2.8");
-            expectWithinAbsoluteError(cal.getValueForModel("chorusDelayI", 2), 3.55f, 1.0e-4f,
-                                      "J106: conserva su 3.55");
-            expectWithinAbsoluteError(cal.getValueForModel("chorusDelayII", 0), 3.3f, 1.0e-4f,
-                                      "J6: chorusDelayII ya estaba en 3.3");
-            expectWithinAbsoluteError(cal.getValueForModel("chorusDelayII", 2), 3.3f, 1.0e-4f,
-                                      "J106: chorusDelayII ya estaba en 3.3");
+            expectWithinAbsoluteError(cal.getValueForModel("sawMixAmp", 0), 0.55f, 1.0e-4f,
+                                      "v2: sawMixAmp hereda el 0.55 (J6)");
 
-            // El import guarda: el fichero tiene que quedar marcado como v3.
+            // La migracion guarda: el fichero tiene que quedar en la version actual.
             expect(versionOf(configFile) == JunoConstants::kCurrentCalibrationVersion,
-                   "tras importar, el calibration.json queda en la version actual, no en " + juce::String(versionOf(configFile)));
+                   "tras migrar, el perfil queda en la version actual, no en " + juce::String(versionOf(configFile)));
 
+            // Y recargar no vuelve a mover nada: el contenido no puede cambiar.
+            const auto contentAfterReload = configFile.loadFileAsString();
             ScopedConfigCalibration reloaded(configFile);
             reloaded.load();
-
-            expectWithinAbsoluteError(reloaded.getValueForModel("chorusDelayI", 0), 3.3f, 1.0e-4f,
-                                      "J6: el guardado ya es 3.3");
-            expectWithinAbsoluteError(reloaded.getValueForModel("chorusDelayI", 1), 2.8f, 1.0e-4f,
-                                      "J60: el guardado conserva 2.8");
-            expectWithinAbsoluteError(reloaded.getValueForModel("chorusDelayI", 2), 3.55f, 1.0e-4f,
-                                      "J106: el guardado conserva 3.55");
-
-            // Y recargar el mismo fichero no vuelve a mover nada (la migracion es
-            // de una sola vez, porque el guardado ya dejo la version actual). El
-            // contenido no puede cambiar: si se reescribiera, no seria idempotente.
-            const auto contentAfterReload = configFile.loadFileAsString();
-            reloaded.load();
-            expectWithinAbsoluteError(reloaded.getValueForModel("chorusDelayI", 0), 3.3f, 1.0e-4f,
-                                      "segunda carga idempotente");
+            expectWithinAbsoluteError(reloaded.getValueForModel("chorusDelayI", 2),
+                                      JunoConstants::kChorusDelayMs, 1.0e-4f,
+                                      "segunda carga: el guardado ya es 3.3");
             expect(configFile.loadFileAsString() == contentAfterReload,
                    "la segunda carga no reescribe el fichero: la migracion ya no tiene nada que hacer");
         }
@@ -242,20 +450,31 @@ private:
         }
     }
 
-    void alreadyMigratedProfileIsKept(const juce::File& dir)
+    void v3FixtureKeepsUserValueAndInheritsCopies(const juce::File& dir)
     {
-        beginTest("Un perfil ya migrado no cambia aunque lleve 3.2");
+        beginTest("v3.json: el 3.2 del usuario se respeta y las copias se heredan en sitio");
         {
-            const auto v3File     = writeProfile(dir, "already_v3.json", 3.2f, 3.2f, 3.2f, 3);
-            const auto configFile = dir.getChildFile("already_v3_config.json");
+            const auto configFile = fixtureAsConfig(dir, "v3.json", "fixture_v3_config.json");
+
+            if (!configFile.existsAsFile())
+                return;
 
             ScopedConfigCalibration cal(configFile);
-            expect(cal.loadFromPath(v3File.getFullPathName().toStdString()), "el perfil v3 debe importarse");
+            cal.load();
 
-            expectWithinAbsoluteError(cal.getValueForModel("chorusDelayI", 0), 3.2f, 1.0e-4f,
-                                      "en v3 un 3.2 es una eleccion del usuario y se respeta");
-            expectWithinAbsoluteError(cal.getValueForModel("chorusDelayI", 2), 3.2f, 1.0e-4f,
-                                      "en v3 un 3.2 es una eleccion del usuario y se respeta (J106)");
+            // expected.json: v3 -> 3.2. El cambio de default del coro fue en v3,
+            // asi que un 3.2 en este fichero es una eleccion y no se migra.
+            for (int model = 0; model <= 2; ++model)
+                expectWithinAbsoluteError(cal.getValueForModel("chorusDelayI", model), 3.2f, 1.0e-4f,
+                                          "v3: el 3.2 se respeta (modelo " + juce::String(model) + ")");
+
+            // El fixture solo trae ids base: la herencia los reparte a las copias.
+            for (int model = 0; model <= 2; ++model)
+                expectWithinAbsoluteError(cal.getValueForModel("sawMixAmp", model), 0.55f, 1.0e-4f,
+                                          "v3: sawMixAmp hereda el 0.55 (modelo " + juce::String(model) + ")");
+
+            expect(versionOf(configFile) == JunoConstants::kCurrentCalibrationVersion,
+                   "el fichero en sitio se reescribe ya en la version actual");
         }
     }
 
@@ -263,6 +482,9 @@ private:
     {
         beginTest("Un perfil v3 sin copias por modelo las hereda al cargar");
         {
+            // Perfil sintetico: los fixtures v3 solo llevan los ids base con el
+            // valor del default. Aqui hace falta un valor propio (3.55) y otro
+            // parametro (vcfEnvRange) para probar la herencia de cualquier id.
             juce::DynamicObject::Ptr flat = new juce::DynamicObject();
             flat->setProperty("chorusDelayI", 3.55);
             flat->setProperty("sawMixAmp", 0.55);
@@ -302,51 +524,13 @@ private:
         }
     }
 
-    void withoutVersionAppliesChorusMigration(const juce::File& dir)
-    {
-        beginTest("Sin _version, la herencia aplica la migracion del coro (3.2 -> 3.3)");
-        {
-            juce::DynamicObject::Ptr flat = new juce::DynamicObject();
-            flat->setProperty("chorusDelayI", JunoConstants::kLegacyChorusDelayIMs);
-
-            const auto legacy = writeFlatProfile(dir, "legacy_flat_sin_version.json", *flat, -1);
-            ScopedConfigCalibration cal(dir.getChildFile("legacy_flat_sin_version_config.json"));
-
-            expect(cal.loadFromPath(legacy.getFullPathName().toStdString()),
-                   "el perfil sin version debe importarse");
-
-            for (int model = 0; model <= 2; ++model)
-                expectWithinAbsoluteError(cal.getValueForModel("chorusDelayI", model),
-                                          JunoConstants::kChorusDelayMs, 1.0e-4f,
-                                          "copia migrada de 3.2 a 3.3 (modelo " + juce::String(model) + ")");
-        }
-    }
-
-    void v3FileMigratesInPlace(const juce::File& dir)
-    {
-        beginTest("El calibration.json v3 sin copias se migra in situ al cargar");
-        {
-            juce::DynamicObject::Ptr flat = new juce::DynamicObject();
-            flat->setProperty("sawMixAmp", 0.55);
-
-            const auto configFile = writeFlatProfile(dir, "inplace_config_v3.json", *flat, 3);
-
-            ScopedConfigCalibration cal(configFile);
-            cal.load();
-
-            expectWithinAbsoluteError(cal.getValueForModel("sawMixAmp", 0), 0.55f, 1.0e-4f,
-                                      "J6 hereda el 0.55 del fichero en sitio");
-            expectWithinAbsoluteError(cal.getValueForModel("sawMixAmp", 2), 0.55f, 1.0e-4f,
-                                      "J106 hereda el 0.55 del fichero en sitio");
-            expect(versionOf(configFile) == JunoConstants::kCurrentCalibrationVersion,
-                   "el fichero se reescribe ya en la version actual");
-        }
-    }
-
     void currentVersionDoesNotPropagateBaseId(const juce::File& dir)
     {
         beginTest("En la version actual, un id base sin copias no se propaga a los modelos");
         {
+            // Perfil sintetico: el fixture v5 ya trae solo las copias, y este
+            // caso necesita un id base en la version actual para probar que no
+            // se propaga.
             juce::DynamicObject::Ptr flat = new juce::DynamicObject();
             flat->setProperty("sawMixAmp", 0.55);
 
@@ -376,23 +560,31 @@ private:
         }
     }
 
-    void v4WithoutTablesLoadsClean(const juce::File& dir)
+    void v4FixtureLoadsWithoutTables(const juce::File& dir)
     {
-        beginTest("v5: un calibration.json v4 sin _tables carga sin tablas y no se reescribe");
+        beginTest("v4.json: carga sin tablas, conserva las copias por modelo y no se reescribe");
         {
-            juce::DynamicObject::Ptr flat = new juce::DynamicObject();
-            flat->setProperty("sawMixAmp_J6", 0.55);
-            flat->setProperty("sawMixAmp_J60", 0.55);
-            flat->setProperty("sawMixAmp_J106", 0.55);
+            const auto configFile = fixtureAsConfig(dir, "v4.json", "fixture_v4_config.json");
 
-            const auto configFile = writeFlatProfile(dir, "legacy_no_tables_v4.json", *flat, 4);
-            const auto before     = configFile.loadFileAsString();
+            if (!configFile.existsAsFile())
+                return;
+
+            const auto before = configFile.loadFileAsString();
 
             ScopedConfigCalibration cal(configFile);
             cal.load();
 
+            // expected.json: v4 -> sawMixAmp_J6 0.55. Y las copias del coro se
+            // conservan tal cual: en v4 ya no hay migracion que las toque.
             expectWithinAbsoluteError(cal.getValue("sawMixAmp_J6"), 0.55f, 1.0e-4f,
-                                      "los parametros del perfil v4 se cargan igual");
+                                      "v4: sawMixAmp_J6 se carga del fixture");
+            expectWithinAbsoluteError(cal.getValue("chorusDelayI_J6"), 3.2f, 1.0e-4f,
+                                      "v4: J6 conserva su 3.2");
+            expectWithinAbsoluteError(cal.getValue("chorusDelayI_J60"), 2.8f, 1.0e-4f,
+                                      "v4: J60 conserva su 2.8");
+            expectWithinAbsoluteError(cal.getValue("chorusDelayI_J106"), 3.55f, 1.0e-4f,
+                                      "v4: J106 conserva su 3.55");
+
             expect(!cal.hasCustomDacTable && !cal.hasCustomVcaTable && !cal.hasCustomLfoSpeedTable && !cal.hasCustomLfoRampTable && !cal.hasCustomSubLevelTable,
                    "un perfil sin _tables no activa ninguna tabla");
             expect(configFile.loadFileAsString() == before,
@@ -1201,17 +1393,21 @@ public:
         migratesV1Fixture(dir);
 #endif
 
+        calibrationProfileDefaultFollowsBuild(dir);
+        fixtureMatrixMatchesExpectedValues(dir);
+        frozenProfileKeepsStringsAndTables(dir);
         onlyChorusDelayIIdsMigrate();
         factoryDefaultMigrates();
         customValuesSurvive();
-        loadsLegacyV2PerModel(dir);
+        // v1..v4 se cargan de los fixtures reales. Los dos casos que siguen
+        // generan su perfil porque ningun fixture tiene esa forma (un id base
+        // con las copias por modelo ausentes y un valor que no es el default).
+        legacyV2FixtureMigratesChorus(dir);
         saveLoadKeepsPerModelValues(dir);
-        alreadyMigratedProfileIsKept(dir);
         v3BaseIdInheritsPerModel(dir);
-        withoutVersionAppliesChorusMigration(dir);
-        v3FileMigratesInPlace(dir);
+        v3FixtureKeepsUserValueAndInheritsCopies(dir);
         currentVersionDoesNotPropagateBaseId(dir);
-        v4WithoutTablesLoadsClean(dir);
+        v4FixtureLoadsWithoutTables(dir);
         rejectsTruncatedTableWhole(dir);
         rejectsBadTableShape(dir);
         rejectsValueOutOfRange(dir);

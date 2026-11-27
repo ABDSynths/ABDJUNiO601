@@ -19,7 +19,8 @@
 // La configuracion de generacion (frecuencia, bloque, ventana, nota... y la
 // version del motor) no se puede comprobar desde aqui sin duplicar las
 // constantes del rig: la exige cada banco (`renderPatchBank` y el banco de
-// render) contra la suya.
+// render) contra la suya. La excepcion es `buildVersion`, que no depende del rig
+// y se cruza aqui con todas las entradas del manifiesto.
 //
 // Un fixture local ausente se reporta como omitido/ausente segun la politica de
 // siempre: nunca cuenta como filas verificadas.
@@ -65,13 +66,12 @@ public:
         if (!manifest.ok)
             return;
 
-        // Procedencia: cada banco contrasta la `generation.buildVersion` de su
-        // linea base con `JUNO_BUILD_VERSION` (`checkGenerationForBaseline`, en
-        // RenderFingerprintTests) y falla si no cuadra. Con las seis declarando
-        // "9" y la build en 9 esa comprobacion pasa sin dejar rastro en el
-        // registro, asi que aqui queda una sola linea con las que se verificaron.
-        // Un desajuste se registra como aviso unico, no como fallo por banco: el
-        // fallo ya lo da el banco de esa linea base.
+        // Procedencia: los bancos contrastan la generacion completa de su linea
+        // base con la del rig (`checkGenerationForBaseline`, en
+        // RenderFingerprintTests). Aqui se cruza el unico campo que no depende de
+        // las constantes del rig, `buildVersion`, con todas las entradas: asi el
+        // desajuste no queda silencioso si el banco no corre (filtro) o su linea
+        // base falta. El resto de la configuracion sigue en el banco.
         beginTest("Procedencia: version del motor declarada por las lineas base");
         {
             const juce::String build = juce::String(JUNO_BUILD_VERSION).trim();
@@ -80,18 +80,26 @@ public:
 
             for (const auto& entry : manifest.entries)
             {
-                const auto declared = entry.generation.buildVersion;
+                const auto problems = checkBuildVersion(entry.generation.buildVersion, build);
 
-                if (!build.isEmpty() && declared == build)
+                if (problems.isEmpty())
+                {
                     verified.add(entry.path);
+                }
                 else
-                    mismatched.add(entry.path + " declara '" + declared + "' != build '" + build + "'");
+                {
+                    for (const auto& problem : problems)
+                        mismatched.add(entry.path + ": " + problem);
+                }
             }
 
             logMessage("BASELINE_PROVENANCE,buildVersion=" + build + ",verificadas=" + verified.joinIntoString(";"));
 
             if (!mismatched.isEmpty())
                 logMessage("BASELINE_PROVENANCE_AVISO," + mismatched.joinIntoString(";"));
+
+            expect(mismatched.isEmpty(),
+                   "procedencia: " + mismatched.joinIntoString(" | "));
         }
 
         beginTest("El manifiesto declara cada linea base una sola vez");

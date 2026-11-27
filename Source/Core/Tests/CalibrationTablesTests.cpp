@@ -8,8 +8,8 @@
 #include <utility>
 #include <vector>
 
-#include "CalibrationTestHelpers.h"
 #include "../Synth/DacHzTable.h"
+#include "CalibrationTestHelpers.h"
 
 // ============================================================================
 
@@ -76,58 +76,58 @@ public:
 
     static const std::vector<CsvTable>& csvTables()
     {
-        static const std::vector<CsvTable> tables {
-            { "dac", "DAC_Code,Frequency_Hz", 4096, 123.0f, "1", "1e40", false,
-              52216.421875f,
-              [](CalibrationSettings& cal, const std::string& path) { return cal.importDacTableCsv(path); },
-              [](CalibrationSettings& cal, const std::string& path) { return cal.exportDacTableCsv(path); },
-              [](const CalibrationSettings& cal) { return cal.hasCustomDacTable; },
-              [](const CalibrationSettings& cal, int index) { return cal.getDacHz(index); },
-              [](CalibrationSettings& cal, float value) {
-                  cal.customDacTable.fill(0.0f);
-                  cal.customDacTable[0] = value;
-                  cal.hasCustomDacTable = true;
-              } },
-            { "vca", "Index,Gain", 256, 0.5f, "1", "1e40", false, 1.0f,
-              [](CalibrationSettings& cal, const std::string& path) { return cal.importVcaTableCsv(path); },
-              [](CalibrationSettings& cal, const std::string& path) { return cal.exportVcaTableCsv(path); },
-              [](const CalibrationSettings& cal) { return cal.hasCustomVcaTable; },
-              [](const CalibrationSettings& cal, int index) { return cal.getVcaGain(index); },
-              [](CalibrationSettings& cal, float value) {
-                  cal.customVcaTable.fill(0.0f);
-                  cal.customVcaTable[0] = value;
-                  cal.hasCustomVcaTable = true;
-              } },
-            { "lfo_speed", "Index,Coeff", 128, 7.0f, "1", "70000", true, 65535.0f,
-              [](CalibrationSettings& cal, const std::string& path) { return cal.importLfoSpeedTableCsv(path); },
-              [](CalibrationSettings& cal, const std::string& path) { return cal.exportLfoSpeedTableCsv(path); },
-              [](const CalibrationSettings& cal) { return cal.hasCustomLfoSpeedTable; },
-              [](const CalibrationSettings& cal, int index) { return (float) cal.getLfoSpeedCoeff(index); },
-              [](CalibrationSettings& cal, float value) {
-                  cal.customLfoSpeedTable.fill(0);
-                  cal.customLfoSpeedTable[0] = (uint16_t) value;
-                  cal.hasCustomLfoSpeedTable = true;
-              } },
-            { "lfo_ramp", "Index,Increment", 8, 40.0f, "1", "70000", true, 65535.0f,
-              [](CalibrationSettings& cal, const std::string& path) { return cal.importLfoRampTableCsv(path); },
-              [](CalibrationSettings& cal, const std::string& path) { return cal.exportLfoRampTableCsv(path); },
-              [](const CalibrationSettings& cal) { return cal.hasCustomLfoRampTable; },
-              [](const CalibrationSettings& cal, int index) { return (float) cal.getLfoRampIncrement(index); },
-              [](CalibrationSettings& cal, float value) {
-                  cal.customLfoRampTable.fill(0);
-                  cal.customLfoRampTable[0] = (uint16_t) value;
-                  cal.hasCustomLfoRampTable = true;
-              } },
-            { "sub_level", "Index,Level", 11, 0.875f, "1", "1e40", false, 1.0f,
-              [](CalibrationSettings& cal, const std::string& path) { return cal.importSubLevelTableCsv(path); },
-              [](CalibrationSettings& cal, const std::string& path) { return cal.exportSubLevelTableCsv(path); },
-              [](const CalibrationSettings& cal) { return cal.hasCustomSubLevelTable; },
-              [](const CalibrationSettings& cal, int index) { return cal.getSubLevel(index); },
-              [](CalibrationSettings& cal, float value) {
-                  cal.customSubLevelTable.fill(0.0f);
-                  cal.customSubLevelTable[0] = value;
-                  cal.hasCustomSubLevelTable = true;
-              } },
+        static const std::vector<CsvTable> tables{
+            {"dac", "DAC_Code,Frequency_Hz", 4096, 123.0f, "1", "1e40", false,
+             52216.421875f,
+             [](CalibrationSettings& cal, const std::string& path) { return cal.importDacTableCsv(path); },
+             [](CalibrationSettings& cal, const std::string& path) { return cal.exportDacTableCsv(path); },
+             [](const CalibrationSettings& cal) { return cal.hasCustomDacTable; },
+             [](const CalibrationSettings& cal, int index) { return cal.getDacHz(index); },
+             [](CalibrationSettings& cal, float value) {
+                 cal.customDacTable.fill(0.0f);
+                 cal.customDacTable[0] = value;
+                 cal.hasCustomDacTable = true;
+             }},
+            {"vca", "Index,Gain", 256, 0.5f, "1", "1e40", false, 1.0f,
+             [](CalibrationSettings& cal, const std::string& path) { return cal.importVcaTableCsv(path); },
+             [](CalibrationSettings& cal, const std::string& path) { return cal.exportVcaTableCsv(path); },
+             [](const CalibrationSettings& cal) { return cal.hasCustomVcaTable; },
+             [](const CalibrationSettings& cal, int index) { return cal.getVcaGain(index); },
+             [](CalibrationSettings& cal, float value) {
+                 cal.customVcaTable.fill(0.0f);
+                 cal.customVcaTable[0] = value;
+                 cal.hasCustomVcaTable = true;
+             }},
+            {"lfo_speed", "Index,Coeff", 128, 7.0f, "1", "70000", true, 65535.0f,
+             [](CalibrationSettings& cal, const std::string& path) { return cal.importLfoSpeedTableCsv(path); },
+             [](CalibrationSettings& cal, const std::string& path) { return cal.exportLfoSpeedTableCsv(path); },
+             [](const CalibrationSettings& cal) { return cal.hasCustomLfoSpeedTable; },
+             [](const CalibrationSettings& cal, int index) { return (float)cal.getLfoSpeedCoeff(index); },
+             [](CalibrationSettings& cal, float value) {
+                 cal.customLfoSpeedTable.fill(0);
+                 cal.customLfoSpeedTable[0] = (uint16_t)value;
+                 cal.hasCustomLfoSpeedTable = true;
+             }},
+            {"lfo_ramp", "Index,Increment", 8, 40.0f, "1", "70000", true, 65535.0f,
+             [](CalibrationSettings& cal, const std::string& path) { return cal.importLfoRampTableCsv(path); },
+             [](CalibrationSettings& cal, const std::string& path) { return cal.exportLfoRampTableCsv(path); },
+             [](const CalibrationSettings& cal) { return cal.hasCustomLfoRampTable; },
+             [](const CalibrationSettings& cal, int index) { return (float)cal.getLfoRampIncrement(index); },
+             [](CalibrationSettings& cal, float value) {
+                 cal.customLfoRampTable.fill(0);
+                 cal.customLfoRampTable[0] = (uint16_t)value;
+                 cal.hasCustomLfoRampTable = true;
+             }},
+            {"sub_level", "Index,Level", 11, 0.875f, "1", "1e40", false, 1.0f,
+             [](CalibrationSettings& cal, const std::string& path) { return cal.importSubLevelTableCsv(path); },
+             [](CalibrationSettings& cal, const std::string& path) { return cal.exportSubLevelTableCsv(path); },
+             [](const CalibrationSettings& cal) { return cal.hasCustomSubLevelTable; },
+             [](const CalibrationSettings& cal, int index) { return cal.getSubLevel(index); },
+             [](CalibrationSettings& cal, float value) {
+                 cal.customSubLevelTable.fill(0.0f);
+                 cal.customSubLevelTable[0] = value;
+                 cal.hasCustomSubLevelTable = true;
+             }},
         };
         return tables;
     }
@@ -283,7 +283,7 @@ public:
             // Tabla activa antes de importar: debe sobrevivir al rechazo.
             cal.customLfoRampTable.fill(0);
             for (int i = 0; i < 8; ++i)
-                cal.customLfoRampTable[(size_t) i] = (uint16_t) (40 + i);
+                cal.customLfoRampTable[(size_t)i] = (uint16_t)(40 + i);
             cal.hasCustomLfoRampTable = true;
 
             // `_tables` menciona lfoRamp con una fila de menos: invalido.
@@ -326,7 +326,7 @@ public:
             ScopedConfigCalibration cal(dir.getChildFile("tables_export_config.json"));
 
             for (int i = 0; i < 8; ++i)
-                cal.customLfoRampTable[(size_t) i] = (uint16_t) (40 + i);
+                cal.customLfoRampTable[(size_t)i] = (uint16_t)(40 + i);
             cal.hasCustomLfoRampTable = true;
 
             const auto exportedFile = dir.getChildFile("tables_export.json");
@@ -364,7 +364,7 @@ public:
                 saved.hasCustomLfoSpeedTable   = true;
 
                 for (int i = 0; i < 8; ++i)
-                    saved.customLfoRampTable[(size_t) i] = (uint16_t) (40 + i);
+                    saved.customLfoRampTable[(size_t)i] = (uint16_t)(40 + i);
                 saved.hasCustomLfoRampTable = true;
 
                 saved.customSubLevelTable.fill(0.0f);
@@ -381,7 +381,7 @@ public:
 
             if (savedRoot != nullptr)
             {
-                expect((int) savedRoot->getProperty("_version") == JunoConstants::kCurrentCalibrationVersion,
+                expect((int)savedRoot->getProperty("_version") == JunoConstants::kCurrentCalibrationVersion,
                        "el perfil guardado declara la version actual");
 
                 auto* tables = savedRoot->getProperty("_tables").getDynamicObject();
@@ -464,7 +464,7 @@ public:
                                          [](int i) -> std::string {
                                              if (i == 0) return "0.125";
                                              if (i == 255) return "0.875";
-                                             return std::to_string((double) i / 255.0);
+                                             return std::to_string((double)i / 255.0);
                                          });
             expect(imported.importVcaTableCsv(vcaCsv.getFullPathName().toStdString()),
                    "el CSV de la VCA se importa");
@@ -531,9 +531,7 @@ public:
 
             ScopedConfigCalibration finalReload(configFile);
             finalReload.load();
-            expect(finalReload.hasCustomDacTable && finalReload.hasCustomVcaTable
-                       && finalReload.hasCustomLfoSpeedTable && finalReload.hasCustomLfoRampTable
-                       && finalReload.hasCustomSubLevelTable,
+            expect(finalReload.hasCustomDacTable && finalReload.hasCustomVcaTable && finalReload.hasCustomLfoSpeedTable && finalReload.hasCustomLfoRampTable && finalReload.hasCustomSubLevelTable,
                    "las cinco tablas importadas conviven en la misma recarga");
         }
 
@@ -548,7 +546,7 @@ public:
                 source.setValue("sawMixAmp", 0.55f, false);
 
                 for (int i = 0; i < 8; ++i)
-                    source.customLfoRampTable[(size_t) i] = (uint16_t) (40 + i);
+                    source.customLfoRampTable[(size_t)i] = (uint16_t)(40 + i);
                 source.hasCustomLfoRampTable = true;
 
                 source.customSubLevelTable.fill(0.0f);
@@ -643,19 +641,16 @@ public:
                     const auto csv = writeTableCsv(
                         dir, juce::String("active_survives_") + table.stem + ".csv",
                         table.header, rows);
-                    expect(! table.importCsv(cal, csv.getFullPathName().toStdString()),
+                    expect(!table.importCsv(cal, csv.getFullPathName().toStdString()),
                            juce::String("el CSV invalido de ") + table.stem + " se rechaza");
                     expect(table.isActive(cal),
-                           juce::String("la tabla ") + table.stem
-                               + " sigue activa tras el CSV invalido");
+                           juce::String("la tabla ") + table.stem + " sigue activa tras el CSV invalido");
                     expectWithinAbsoluteError(table.valueAt(cal, 0), table.sentinel, 1.0e-4f,
-                                              juce::String("el centinela de ") + table.stem
-                                                  + " no cambia");
+                                              juce::String("el centinela de ") + table.stem + " no cambia");
                 }
 
                 expect(configFile.loadFileAsString() == savedProfile,
-                       juce::String("ningun CSV invalido de ") + table.stem
-                           + " reescribe el perfil");
+                       juce::String("ningun CSV invalido de ") + table.stem + " reescribe el perfil");
             }
         }
 
@@ -677,7 +672,7 @@ public:
                     dir, juce::String("rejected_") + table.stem + "_invalid.csv",
                     table.header, unreadableRows());
 
-                for (const auto& csv : { truncated, invalid })
+                for (const auto& csv : {truncated, invalid})
                 {
                     const auto name = csv.getFileName();
                     expect(!table.importCsv(cal, csv.getFullPathName().toStdString()),
@@ -707,14 +702,13 @@ public:
                 // maximo fisico; las uint16, impares.
                 const auto rowValue = [&table](int i) -> double {
                     if (table.integralValue)
-                        return (double) (i * 2 + 1);
-                    return (i + 1) * (0.9 / (double) table.rows);
+                        return (double)(i * 2 + 1);
+                    return (i + 1) * (0.9 / (double)table.rows);
                 };
 
                 juce::StringArray rows;
                 for (int i = table.rows - 1; i >= 0; --i)
-                    rows.add(juce::String(i) + ","
-                             + juce::String(rowValue(i), table.integralValue ? 0 : 6));
+                    rows.add(juce::String(i) + "," + juce::String(rowValue(i), table.integralValue ? 0 : 6));
 
                 const auto csv = writeTableCsv(dir, juce::String("shuffled_") + table.stem + ".csv",
                                                table.header, rows);
@@ -723,13 +717,11 @@ public:
                 expect(table.isActive(cal),
                        juce::String("la tabla ") + table.stem + " queda activa");
 
-                expectWithinAbsoluteError(table.valueAt(cal, 0), (float) rowValue(0), 1.0e-4f,
-                                          juce::String("la fila del indice 0 aterriza en la posicion 0 (")
-                                              + table.stem + ")");
+                expectWithinAbsoluteError(table.valueAt(cal, 0), (float)rowValue(0), 1.0e-4f,
+                                          juce::String("la fila del indice 0 aterriza en la posicion 0 (") + table.stem + ")");
                 expectWithinAbsoluteError(table.valueAt(cal, table.rows - 1),
-                                          (float) rowValue(table.rows - 1), 1.0e-4f,
-                                          juce::String("la ultima fila usa su indice (")
-                                              + table.stem + ")");
+                                          (float)rowValue(table.rows - 1), 1.0e-4f,
+                                          juce::String("la ultima fila usa su indice (") + table.stem + ")");
             }
         }
 
@@ -743,21 +735,21 @@ public:
                 ScopedConfigCalibration cal(configFile);
                 const int badIndex = table.rows / 2;
 
-                std::vector<std::pair<const char*, const char*>> badValues {
-                    { "nan", "nan no es un numero finito" },
-                    { "inf", "inf no es un numero finito" },
-                    { "-inf", "menos infinito no es un numero" },
-                    { "-1", "un valor negativo" },
-                    { "-0.5", "un valor negativo con decimales" },
-                    { table.overflowValue, "no cabe en el tipo de la tabla" },
-                    { "1e39", "se sale del rango de float" },
-                    { "12 Hz", "lleva texto detras del numero" },
-                    { "0x1p3", "un hexadecimal no es un decimal" },
+                std::vector<std::pair<const char*, const char*>> badValues{
+                    {"nan", "nan no es un numero finito"},
+                    {"inf", "inf no es un numero finito"},
+                    {"-inf", "menos infinito no es un numero"},
+                    {"-1", "un valor negativo"},
+                    {"-0.5", "un valor negativo con decimales"},
+                    {table.overflowValue, "no cabe en el tipo de la tabla"},
+                    {"1e39", "se sale del rango de float"},
+                    {"12 Hz", "lleva texto detras del numero"},
+                    {"0x1p3", "un hexadecimal no es un decimal"},
                 };
 
                 if (table.integralValue)
                     badValues.push_back(
-                        { "4294967296", "desborda 32 bits antes de llegar al uint16" });
+                        {"4294967296", "desborda 32 bits antes de llegar al uint16"});
 
                 for (const auto& bad : badValues)
                 {
@@ -765,15 +757,14 @@ public:
                         dir, juce::String("bad_value_") + table.stem + ".csv", table.header,
                         tableRowsWith(table.rows, table.validValue, badIndex, bad.first));
 
-                    expect(! table.importCsv(cal, csv.getFullPathName().toStdString()),
-                           juce::String("el CSV de ") + table.stem + " con '" + bad.first
-                               + "' se rechaza");
-                    expect(! table.isActive(cal),
+                    expect(!table.importCsv(cal, csv.getFullPathName().toStdString()),
+                           juce::String("el CSV de ") + table.stem + " con '" + bad.first + "' se rechaza");
+                    expect(!table.isActive(cal),
                            juce::String("'") + bad.first + "' no activa la tabla " + table.stem);
                 }
             }
 
-            expect(! configFile.existsAsFile(), "ningun valor invalido persiste el perfil");
+            expect(!configFile.existsAsFile(), "ningun valor invalido persiste el perfil");
         }
 
         beginTest("v5: cada CSV exige indices unicos y dentro de la tabla");
@@ -837,19 +828,17 @@ public:
                     dir, juce::String("huge_index_") + table.stem + ".csv",
                     table.header, hugeIndex);
 
-                for (const auto& csv : { duplicateCsv, outOfRangeCsv, negativeCsv,
-                                         decimalCsv, textCsv, hexCsv, hugeCsv })
+                for (const auto& csv : {duplicateCsv, outOfRangeCsv, negativeCsv,
+                                        decimalCsv, textCsv, hexCsv, hugeCsv})
                 {
-                    expect(! table.importCsv(cal, csv.getFullPathName().toStdString()),
-                           juce::String("el CSV con indices invalidos de ") + table.stem
-                               + " (" + csv.getFileName() + ") se rechaza");
-                    expect(! table.isActive(cal),
-                           juce::String("la tabla ") + table.stem
-                               + " no se activa con indices invalidos");
+                    expect(!table.importCsv(cal, csv.getFullPathName().toStdString()),
+                           juce::String("el CSV con indices invalidos de ") + table.stem + " (" + csv.getFileName() + ") se rechaza");
+                    expect(!table.isActive(cal),
+                           juce::String("la tabla ") + table.stem + " no se activa con indices invalidos");
                 }
             }
 
-            expect(! configFile.existsAsFile(), "ningun indice invalido persiste el perfil");
+            expect(!configFile.existsAsFile(), "ningun indice invalido persiste el perfil");
         }
 
         beginTest("v5: cada CSV acepta su maximo fisico y rechaza lo que lo supera");
@@ -866,35 +855,30 @@ public:
                 // el codigo 4095) y 1.0 para las ganancias normalizadas de VCA y
                 // sub-osc. 0 es el limite inferior valido de las tres.
                 const juce::String maxText = table.integralValue
-                                                 ? juce::String((int) table.physicalMax)
+                                                 ? juce::String((int)table.physicalMax)
                                                  : juce::String(table.physicalMax, 6);
 
                 auto rows = tableRows(table.rows, table.validValue);
                 rows.set(0, "0," + maxText);
-                const auto atMax = writeTableCsv(dir, juce::String("boundary_")
-                                                           + table.stem + ".csv",
-                                                table.header, rows);
+                const auto atMax = writeTableCsv(dir, juce::String("boundary_") + table.stem + ".csv",
+                                                 table.header, rows);
                 expect(table.importCsv(cal, atMax.getFullPathName().toStdString()),
-                       juce::String("el CSV de ") + table.stem
-                           + " con su maximo fisico se importa");
+                       juce::String("el CSV de ") + table.stem + " con su maximo fisico se importa");
                 expectWithinAbsoluteError(table.valueAt(cal, 0), table.physicalMax, 1.0e-3f,
-                                          juce::String("el maximo de ") + table.stem
-                                              + " se conserva entero");
+                                          juce::String("el maximo de ") + table.stem + " se conserva entero");
 
                 const double aboveMax = table.integralValue
-                                            ? (double) table.physicalMax + 1.0
-                                            : (double) table.physicalMax * 2.0;
-                auto tooHigh = tableRows(table.rows, table.validValue);
+                                            ? (double)table.physicalMax + 1.0
+                                            : (double)table.physicalMax * 2.0;
+                auto tooHigh          = tableRows(table.rows, table.validValue);
                 tooHigh.set(0, "0," + juce::String(aboveMax, table.integralValue ? 0 : 6));
                 const auto aboveFile = writeTableCsv(
                     dir, juce::String("above_max_") + table.stem + ".csv",
                     table.header, tooHigh);
-                expect(! table.importCsv(cal, aboveFile.getFullPathName().toStdString()),
-                       juce::String("el CSV de ") + table.stem
-                           + " por encima de su maximo fisico se rechaza");
+                expect(!table.importCsv(cal, aboveFile.getFullPathName().toStdString()),
+                       juce::String("el CSV de ") + table.stem + " por encima de su maximo fisico se rechaza");
                 expectWithinAbsoluteError(table.valueAt(cal, 0), table.physicalMax, 1.0e-3f,
-                                          juce::String("el rechazo no toca el maximo de ")
-                                              + table.stem);
+                                          juce::String("el rechazo no toca el maximo de ") + table.stem);
 
                 // Espacios alrededor de la celda: los tres parsers los toleran.
                 // En el uint16 el espacio inicial no se colaba antes.
@@ -903,8 +887,7 @@ public:
                 const auto spacedCsv = writeTableCsv(
                     dir, juce::String("spaced_") + table.stem + ".csv", table.header, spaced);
                 expect(table.importCsv(cal, spacedCsv.getFullPathName().toStdString()),
-                       juce::String("el CSV de ") + table.stem
-                           + " con espacios alrededor de la celda se importa");
+                       juce::String("el CSV de ") + table.stem + " con espacios alrededor de la celda se importa");
 
                 auto zero = tableRows(table.rows, table.validValue);
                 zero.set(0, "0,0");
@@ -913,8 +896,7 @@ public:
                 expect(table.importCsv(cal, zeroFile.getFullPathName().toStdString()),
                        juce::String("el CSV de ") + table.stem + " con 0 se importa");
                 expectWithinAbsoluteError(table.valueAt(cal, 0), 0.0f, 1.0e-6f,
-                                          juce::String("el 0 de ") + table.stem
-                                              + " se conserva");
+                                          juce::String("el 0 de ") + table.stem + " se conserva");
             }
         }
 
@@ -940,7 +922,7 @@ public:
             expect(result.code == Cal::ProfileImportResult::Code::valueOutOfRange,
                    "una tabla float por encima de su maximo es value_out_of_range");
             expect(result.table == "subLevel", "el diagnostico nombra la tabla culpable");
-            expect(! cal.hasCustomSubLevelTable, "la tabla fuera de rango no se activa");
+            expect(!cal.hasCustomSubLevelTable, "la tabla fuera de rango no se activa");
         }
 
         beginTest("v5: cada CSV exige exactamente dos columnas por fila");
@@ -968,26 +950,24 @@ public:
                 auto missingIndex = tableRows(table.rows, table.validValue);
                 missingIndex.set(1, "," + value);
 
-                for (const auto& rows : { extraColumn, trailingComma, missingValue, missingIndex })
+                for (const auto& rows : {extraColumn, trailingComma, missingValue, missingIndex})
                 {
                     const auto csv = writeTableCsv(
                         dir, juce::String("bad_shape_") + table.stem + ".csv",
                         table.header, rows);
-                    expect(! table.importCsv(cal, csv.getFullPathName().toStdString()),
-                           juce::String("el CSV de ") + table.stem
-                               + " con una fila que no es indice,valor se rechaza");
-                    expect(! table.isActive(cal),
-                           juce::String("la tabla ") + table.stem
-                               + " no se activa con una fila mal formada");
+                    expect(!table.importCsv(cal, csv.getFullPathName().toStdString()),
+                           juce::String("el CSV de ") + table.stem + " con una fila que no es indice,valor se rechaza");
+                    expect(!table.isActive(cal),
+                           juce::String("la tabla ") + table.stem + " no se activa con una fila mal formada");
                 }
             }
 
-            expect(! configFile.existsAsFile(), "una fila mal formada no persiste el perfil");
+            expect(!configFile.existsAsFile(), "una fila mal formada no persiste el perfil");
         }
 
         beginTest("v5: un calibration.json ilegible se aparta antes de reescribirlo");
         {
-            const auto corruptFile = dir.getChildFile("corrupt_profile.json");
+            const auto corruptFile           = dir.getChildFile("corrupt_profile.json");
             const juce::String backupPattern = "corrupt_profile.json.corrupt-*.bak";
 
             // Restos de una pasada anterior no cuentan: la prueba mide esta carga.
@@ -1067,14 +1047,14 @@ public:
 
             expect(cal.acceptRecoveredProfile(),
                    "aceptar el backup recuperado lo persiste");
-            expect(! cal.hasUnreadableProfile(), "aceptar levanta el bloqueo");
+            expect(!cal.hasUnreadableProfile(), "aceptar levanta el bloqueo");
             expect(cal.save(), "tras aceptar, el guardado normal vuelve a funcionar");
             expect(configFile.existsAsFile(),
                    "el perfil recuperado ocupa la ruta principal");
 
             ScopedConfigCalibration reloaded(configFile);
             reloaded.load();
-            expect(! reloaded.hasUnreadableProfile(),
+            expect(!reloaded.hasUnreadableProfile(),
                    "una recarga posterior no vuelve a pedir decision");
             expectWithinAbsoluteError(reloaded.getValue("sawMixAmp"), 0.66f, 1.0e-4f,
                                       "el backup aceptado sobrevive a una recarga");
@@ -1216,9 +1196,7 @@ public:
 
             // Solo lectura en ficheros y carpeta: en Windows el fichero bloquea
             // el reemplazo del temporal; en POSIX la carpeta impide crearlo.
-            const bool readOnly = configFile.setReadOnly(true)
-                                  && exportFile.setReadOnly(true)
-                                  && roDir.setReadOnly(true, false);
+            const bool readOnly = configFile.setReadOnly(true) && exportFile.setReadOnly(true) && roDir.setReadOnly(true, false);
             expect(readOnly, "el perfil y su carpeta quedan en solo lectura");
 
             cal.setValue("sawMixAmp", 0.65f, false);
@@ -1240,11 +1218,9 @@ public:
                     tableRows(table.rows, "1"));
 
                 expect(!table.importCsv(cal, csv.getFullPathName().toStdString()),
-                       juce::String("el import de ") + table.stem
-                           + " devuelve false si no puede guardar");
+                       juce::String("el import de ") + table.stem + " devuelve false si no puede guardar");
                 expect(!table.isActive(cal),
-                       juce::String("la tabla ") + table.stem
-                           + " no queda activa si no se pudo guardar");
+                       juce::String("la tabla ") + table.stem + " no queda activa si no se pudo guardar");
             }
 
             // Los cinco exports comparten el mismo contrato: false si el
@@ -1283,12 +1259,12 @@ public:
 
             const auto importPath   = importFile.getFullPathName().toStdString();
             const auto importResult = cal.importProfile(importPath);
-            expect(! importResult.ok(), "un import que no se puede guardar no es ok");
+            expect(!importResult.ok(), "un import que no se puede guardar no es ok");
             expect(importResult.code == Cal::ProfileImportResult::Code::saveFailed,
                    "el diagnostico del import dice save_failed, no un exito");
-            expect(! importResult.detail.empty(),
+            expect(!importResult.detail.empty(),
                    "el save_failed lleva detalle para que la UI lo muestre");
-            expect(! cal.loadFromPath(importPath),
+            expect(!cal.loadFromPath(importPath),
                    "loadFromPath devuelve false si el import no se puede guardar");
             expectWithinAbsoluteError(cal.getValue("sawMixAmp"), 0.65f, 1.0e-4f,
                                       "el import que no se guarda se revierte entero");
@@ -1299,8 +1275,8 @@ public:
             // si habia cambios previos sin guardar: save() se intenta igual.
             juce::DynamicObject::Ptr sameValues = new juce::DynamicObject();
             sameValues->setProperty("sawMixAmp", 0.65);
-            const auto sameFile = writeFlatProfile(dir, "read_only_same.json", *sameValues,
-                                                   JunoConstants::kCurrentCalibrationVersion);
+            const auto sameFile   = writeFlatProfile(dir, "read_only_same.json", *sameValues,
+                                                     JunoConstants::kCurrentCalibrationVersion);
             const auto sameResult = cal.importProfile(sameFile.getFullPathName().toStdString());
             expect(sameResult.code == Cal::ProfileImportResult::Code::saveFailed,
                    "un import sin cambios de valor tampoco se reporta ok si no hay escritura");
@@ -1373,7 +1349,7 @@ public:
             expect(cal.hasCustomVcaTable, "la VCA sigue activa tras limpiar la DAC");
             expect(cal.hasCustomLfoRampTable, "la rampa sigue activa tras limpiar la DAC");
 
-            auto saved = juce::JSON::parse(configFile);
+            auto saved     = juce::JSON::parse(configFile);
             auto* savedObj = saved.getDynamicObject();
             expect(savedObj != nullptr && savedObj->hasProperty("_tables"), "el bloque _tables sigue presente");
             if (savedObj != nullptr && savedObj->hasProperty("_tables"))
@@ -1393,7 +1369,7 @@ public:
             expect(!cal.hasCustomVcaTable, "la VCA queda desactivada");
             expect(cal.hasCustomLfoRampTable, "la rampa sigue activa");
 
-            saved = juce::JSON::parse(configFile);
+            saved    = juce::JSON::parse(configFile);
             savedObj = saved.getDynamicObject();
             if (savedObj != nullptr && savedObj->hasProperty("_tables"))
             {
@@ -1409,7 +1385,7 @@ public:
             cal.clearCustomLfoRampTable();
             expect(!cal.hasCustomLfoRampTable, "la rampa queda desactivada");
 
-            saved = juce::JSON::parse(configFile);
+            saved    = juce::JSON::parse(configFile);
             savedObj = saved.getDynamicObject();
             expect(savedObj != nullptr, "el perfil sigue siendo JSON valido");
             if (savedObj != nullptr)
@@ -1418,8 +1394,7 @@ public:
             // Al recargar, todas las tablas vuelven a las de fabrica.
             ScopedConfigCalibration reloaded(configFile);
             reloaded.load();
-            expect(!reloaded.hasCustomDacTable && !reloaded.hasCustomVcaTable
-                       && !reloaded.hasCustomLfoRampTable,
+            expect(!reloaded.hasCustomDacTable && !reloaded.hasCustomVcaTable && !reloaded.hasCustomLfoRampTable,
                    "tras recargar, ninguna tabla personalizada queda activa");
         }
 
@@ -1447,8 +1422,8 @@ public:
             // El techo de la tabla V4 tal y como lo ve el motor: 52216.4214 en
             // double, 52216.421875 al guardarlo en float. El tope del parser es
             // medio hercio mas alto para que ese techo quepa sin discusion.
-            const float factoryCeil = (float) getDacHzTable()[getDacHzTableSize() - 1];
-            expect((double) factoryCeil > 52216.4214,
+            const float factoryCeil = (float)getDacHzTable()[getDacHzTableSize() - 1];
+            expect((double)factoryCeil > 52216.4214,
                    "el techo real de fabrica (52216.421875 Hz) supera el valor documentado 52216.4214");
             expect(factoryCeil <= 52216.5f, "el tope de 52216.5 Hz admite el techo real de fabrica");
 
@@ -1481,7 +1456,7 @@ public:
             expect(reimported.hasCustomDacTable, "la DAC reimportada queda activa");
             expectWithinAbsoluteError(reimported.getDacHz(4095), factoryCeil, 0.05f,
                                       "el techo de fabrica sobrevive al export->import");
-            expectWithinAbsoluteError(reimported.getDacHz(0), (float) getDacHzTable()[0], 0.05f,
+            expectWithinAbsoluteError(reimported.getDacHz(0), (float)getDacHzTable()[0], 0.05f,
                                       "el primer valor de fabrica sobrevive al export->import");
 
             // El redondeo del export tapa el valor exacto. Con el techo sin
@@ -1517,12 +1492,12 @@ public:
                 {
                     double v;
                     if (table.integralValue)
-                        v = (double) ((i * 37 + 11) % 65536);
+                        v = (double)((i * 37 + 11) % 65536);
                     else
-                        v = (double) (i % 100) / 100.0 + 0.005;
-                    original[(size_t) i] = v;
+                        v = (double)(i % 100) / 100.0 + 0.005;
+                    original[(size_t)i] = v;
                     if (table.integralValue)
-                        rows.add(juce::String(i) + "," + juce::String((juce::int64) v));
+                        rows.add(juce::String(i) + "," + juce::String((juce::int64)v));
                     else
                         rows.add(juce::String(i) + "," + juce::String(v, 9));
                 }
@@ -1543,26 +1518,24 @@ public:
                        juce::String(table.stem) + ": import del export ok");
 
                 bool allMatch = true;
-                int firstBad = -1;
+                int firstBad  = -1;
                 for (int i = 0; i < table.rows; ++i)
                 {
-                    const double got = (double) table.valueAt(cal2, i);
-                    const double exp = original[(size_t) i];
+                    const double got = (double)table.valueAt(cal2, i);
+                    const double exp = original[(size_t)i];
                     bool ok;
                     if (table.integralValue)
                         ok = (got == exp);
                     else
                         ok = std::abs(got - exp) <= 1e-4;
-                    if (! ok)
+                    if (!ok)
                     {
                         allMatch = false;
                         firstBad = i;
                         break;
                     }
                 }
-                expect(allMatch, juce::String(table.stem)
-                                     + ": cada valor del export->import coincide con el CSV original"
-                                     + (firstBad >= 0 ? " (primer fallo en indice " + juce::String(firstBad) + ")" : ""));
+                expect(allMatch, juce::String(table.stem) + ": cada valor del export->import coincide con el CSV original" + (firstBad >= 0 ? " (primer fallo en indice " + juce::String(firstBad) + ")" : ""));
             }
         }
 
@@ -1606,8 +1579,7 @@ public:
                         break;
                     }
                 }
-                expect(allMatch, juce::String(table.stem)
-                                     + ": todos los valores coinciden tras save->load");
+                expect(allMatch, juce::String(table.stem) + ": todos los valores coinciden tras save->load");
             }
         }
 
@@ -1676,7 +1648,7 @@ public:
 
                 ScopedConfigCalibration cal(configFile);
                 table.activate(cal, table.sentinel);
-                const float before = table.valueAt(cal, 0);
+                const float before   = table.valueAt(cal, 0);
                 const bool wasActive = table.isActive(cal);
 
                 juce::StringArray rows;
@@ -1704,30 +1676,56 @@ public:
             ScopedConfigCalibration cal(configFile);
 
             // Dos tablas completas distintas: cualquier lectura valida tiene que
-            // ser una de las dos (o la de fabrica si el lector no pudo validar
-            // la secuencia), nunca un valor intermedio de la copia de 16 KB.
-            const auto csvLow = writeTableCsv(dir, "concurrent_low.csv", "DAC_Code,Frequency_Hz",
+            // ser una de las dos, nunca un valor intermedio de la copia de 16 KB.
+            // Se alternan tres veces en cada sentido: el lector tiene que atravesar
+            // la publicacion en las dos direcciones, y mas repeticiones solo
+            // alargan la espera sin añadir estados nuevos.
+            const auto csvLow  = writeTableCsv(dir, "concurrent_low.csv", "DAC_Code,Frequency_Hz",
                                                tableRows(4096, "1000"));
             const auto csvHigh = writeTableCsv(dir, "concurrent_high.csv", "DAC_Code,Frequency_Hz",
                                                tableRows(4096, "2000"));
 
-            // Valor de fabrica del indice 4095: el otro estado valido que puede
-            // devolver el getter, y solo cuando no logra validar la secuencia.
+            // Valor de fabrica del indice 4095: `readPublished` lo devuelve si la
+            // tabla esta inactiva o si agota su presupuesto de reintentos. Con la
+            // tabla activa desde el primer import, verlo es siempre una caida.
             const float factoryValue = cal.getDacHz(4095);
+
+            expect(factoryValue != 1000.0f && factoryValue != 2000.0f,
+                   "el valor de fabrica se distingue de los dos importados");
 
             expect(cal.importDacTableCsv(csvLow.getFullPathName().toStdString()),
                    "la primera DAC concurrente se importa");
 
-            std::atomic<bool> stop { false };
-            std::atomic<int> torn { 0 };
-            std::atomic<int> reads { 0 };
+            std::atomic<bool> stop{false};
+            std::atomic<int> torn{0};
+            std::atomic<int> fallbacks{0};
+            std::atomic<int> reads{0};
+            std::atomic<bool> sawLow{false};
+            std::atomic<bool> sawHigh{false};
 
-            std::thread reader([&cal, &stop, &torn, &reads, factoryValue] {
-                // `getDacHz` es lo que llama el hilo de audio por muestra.
-                while (! stop.load(std::memory_order_relaxed))
+            std::thread reader([&cal, &stop, &torn, &fallbacks, &reads, &sawLow, &sawHigh,
+                                factoryValue] {
+                // `getDacHz` es lo que llama el hilo de audio por muestra. Los 1024
+                // reintentos de `readPublished` son una red de seguridad para un
+                // escritor desalojado a mitad de la copia (16 KB), no el mecanismo
+                // que se prueba: por eso las caidas se cuentan y se exige que sean
+                // cero. Que todas las lecturas cayeran al valor de fabrica pasaria
+                // la prueba aceptando ese valor, y aqui falla.
+                while (!stop.load(std::memory_order_relaxed))
                 {
                     const float hz = cal.getDacHz(4095);
-                    if (hz != 1000.0f && hz != 2000.0f && hz != factoryValue)
+
+                    if (hz == factoryValue)
+                    {
+                        fallbacks.fetch_add(1, std::memory_order_relaxed);
+                        continue;
+                    }
+
+                    if (hz == 1000.0f)
+                        sawLow.store(true, std::memory_order_relaxed);
+                    else if (hz == 2000.0f)
+                        sawHigh.store(true, std::memory_order_relaxed);
+                    else
                     {
                         torn.fetch_add(1, std::memory_order_relaxed);
                         break;
@@ -1747,13 +1745,36 @@ public:
             stop.store(true, std::memory_order_relaxed);
             reader.join();
 
-            expect(reads.load() > 0, "el lector concurrente hizo lecturas");
-            expectEquals(torn.load(), 0, "ninguna lectura cayo en una tabla a medio copiar");
+            expect(reads.load() > 0, "el lector concurrente hizo lecturas de la tabla publicada");
+            // Caidas al valor de fabrica: `readPublished` solo lo devuelve si la
+            // tabla esta inactiva (aqui no lo esta desde el primer import) o si
+            // agota sus 1024 reintentos. Agotarlos exige que el hilo de mensajes
+            // quede desalojado a mitad de la copia de 16 KB; medido en este banco
+            // son ~1 por importacion (5-9 en ~17 millones de lecturas), asi que
+            // exigir cero seria exigir que el sistema operativo no interrumpa al
+            // escritor. El limite es una tasa, no un contador: si la secuencia no
+            // se republicara, la caida seria el camino habitual, cinco ordenes de
+            // magnitud por encima de esta cota.
+            expect(reads.load() >= 100000,
+                   "el lector hizo lecturas suficientes para que la tasa tenga sentido");
+            expect(fallbacks.load() * 100000 <= reads.load(),
+                   "las caidas al valor de fabrica son una excepcion, no el camino: " + juce::String(fallbacks.load()) + " de " + juce::String(reads.load()) + " lecturas");
+            expectEquals(torn.load(), 0, "ninguna lectura devolvio un valor fuera de las dos tablas");
+            expect(sawLow.load() && sawHigh.load(),
+                   "el lector vio las dos tablas publicadas, no una sola");
+
+            // Fuera de cualquier import la secuencia esta quieta: el ultimo import
+            // (i = 5) es csvLow, asi que la lectura no puede ser ni el valor de
+            // fabrica ni el de la tabla anterior.
+            expect(cal.hasCustomDacTable, "la DAC sigue activa tras los imports");
+            expect(cal.getDacHz(4095) == 1000.0f,
+                   "fuera de los imports la DAC devuelve el valor importado en el ultimo indice");
+            expect(cal.getDacHz(0) == 1000.0f,
+                   "fuera de los imports la DAC devuelve el valor importado en el primer indice");
 
             configFile.deleteFile();
         }
     }
-
 };
 
 static CalibrationTablesTests calibrationTablesTestsInstance;
