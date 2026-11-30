@@ -1847,6 +1847,8 @@ Añadidos 5 tests que verifican el comportamiento DSP específico del J-6 en `Mo
 | **VCF J6 stability** | 3 | Curva de resonancia exponencial J-6 no produce NaN/Inf bajo barrido |
 | **VCF J6 self-oscillation** | 1 | Filtro J-6 produce auto-oscilación tras impulso |
 
+> **Errata (15-nov-2026):** la fila **DCO J6 saw+noise** describe solo la configuración de esa prueba, no el panel del hardware. El Juno-6 real **sí** tiene sub-oscillator y PWM; que el test los desactive no significa que el instrumento carezca de ellos. La tabla se conserva como registro histórico.
+
 ### 33.2 J-60 DSP Tests (JunoDSPJ60Tests)
 
 Añadidos 6 tests que verifican el comportamiento DSP específico del J-60:

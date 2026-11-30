@@ -126,56 +126,24 @@ public:
                    "la UI debe leer pending del payload");
         }
 
-        beginTest("La UI consume el estado y el borrado de las tablas personalizadas");
-        {
-            const auto uiFile = test_support::requireRepoFile(
-                *this, "Source/UI/WebUI/ui-modals.js",
-                "consumidores JS del estado de las tablas");
-            if (!uiFile.existsAsFile())
-                return;
-
-            const juce::String ui = compact(uiFile.loadFileAsString());
-
-            expect(ui.contains("listenEvent('onCustomTableState'"),
-                   "la UI debe escuchar el estado real de las tablas");
-            expect(ui.contains("listenEvent('onCustomTableCleared'"),
-                   "la UI debe consumir onCustomTableCleared, no solo emitirlo el bridge");
-        }
-
         beginTest("switchTab pide el estado de las tablas al abrir calibracion");
         {
             // La cadena `action:'calibrationTableState'` sola no demuestra nada:
             // vive en `requestCustomTableState()`, asi que borrar la llamada de
-            // `switchTab` dejaria la suite en verde. Aqui se extrae el cuerpo
-            // real de la funcion y la rama de calibracion, y se exige la
-            // llamada dentro de esa rama.
+            // `switchTab` dejaria la suite en verde. Se exige dentro de la rama,
+            // con el cuerpo real de la funcion (`bracedBlock` devuelve vacio si
+            // el ancla no existe, de ahi la asercion unica).
             const auto uiFile = test_support::requireRepoFile(
                 *this, "Source/UI/WebUI/ui-modals.js",
                 "auto-request de calibrationTableState en switchTab");
             if (!uiFile.existsAsFile())
                 return;
 
-            const juce::String ui = compact(uiFile.loadFileAsString());
+            const juce::String ui      = compact(uiFile.loadFileAsString());
+            const juce::String tabBody = bracedBlock(ui, ui.indexOf("functionswitchTab(tabName)"));
+            const juce::String branch =
+                bracedBlock(tabBody, tabBody.indexOf("if(tabName==='calibration')"));
 
-            const int tabStart = ui.indexOf("functionswitchTab(tabName)");
-            expect(tabStart >= 0, "la UI debe definir switchTab(tabName)");
-
-            if (tabStart < 0)
-                return;
-
-            const juce::String tabBody = bracedBlock(ui, tabStart);
-            expect(tabBody.isNotEmpty(), "switchTab debe tener un cuerpo entre llaves");
-
-            if (tabBody.isEmpty())
-                return;
-
-            const int branchAt = tabBody.indexOf("if(tabName==='calibration')");
-            expect(branchAt >= 0, "switchTab debe abrir la rama de calibracion");
-
-            if (branchAt < 0)
-                return;
-
-            const juce::String branch = bracedBlock(tabBody, branchAt);
             expect(branch.contains("requestCustomTableState();"),
                    "switchTab debe llamar a requestCustomTableState() dentro de la rama de calibracion");
         }

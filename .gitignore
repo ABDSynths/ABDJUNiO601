@@ -91,3 +91,7 @@ Tests/capture/raw/
 
 # Registros y sondas de las corridas locales (no se versionan)
 test_logs/
+
+# Local WebUI dependencies and build output
+node_modules/
+Source/UI/WebUI/dist/

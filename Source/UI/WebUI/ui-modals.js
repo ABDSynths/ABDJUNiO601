@@ -205,32 +205,8 @@ listenEvent('onTuningLoaded', (data) => {
     }
 });
 
-function listenTableImport(eventName, label, expectedValues, infoElementId) {
-    listenEvent(eventName, (ok) => {
-        const info = document.getElementById(infoElementId);
-        if (info) {
-            info.innerText = ok ? ('Custom Table Loaded (' + expectedValues + ' values)')
-                                : 'IMPORT FAILED - Check CSV format';
-        }
-        showNotification(ok ? (label + ' table imported.')
-                            : (label + ' table import failed - check the CSV format.'),
-                         ok ? 'success' : 'error');
-    });
-}
-
-listenTableImport('onDacTableImport', 'DAC Hz', 4096, 'dac-table-info');
-listenTableImport('onVcaTableImport', 'VCA gain', 256, 'vca-table-info');
-listenTableImport('onLfoSpeedTableImport', 'LFO speed', 128, 'lfo-speed-table-info');
-listenTableImport('onLfoRampTableImport', 'LFO ramp', 8, 'lfo-ramp-table-info');
-listenTableImport('onSubLevelTableImport', 'Sub-osc level', 11, 'sub-level-table-info');
-
-// --- CUSTOM TABLE STATUS + CLEAR ---
-// Las acciones clearCustom*Table del bridge ya existian (y estan probadas en
-// CalibrationTablesTests) pero no tenian productor en la WebUI: importar un CSV
-// no tenia vuelta a la tabla de fabrica sin editar el JSON a mano. Aqui se
-// cablean con un boton por tabla y un badge de estado REAL: `hasCustom*` lo
-// manda el bridge, porque una tabla importada sobrevive a reiniciar y la
-// etiqueta fija de fabrica mentiria.
+// Las cinco tablas personalizadas, en un solo sitio: el listener de importacion,
+// el badge de estado y su boton CLEAR leen de aqui.
 const CUSTOM_TABLE_INFO = {
     dacHz:    { elementId: 'dac-table-info',       label: 'DAC Hz',        values: 4096, clearAction: 'clearCustomDacTable' },
     vcaGain:  { elementId: 'vca-table-info',       label: 'VCA gain',      values: 256,  clearAction: 'clearCustomVcaTable' },
@@ -239,6 +215,30 @@ const CUSTOM_TABLE_INFO = {
     subLevel: { elementId: 'sub-level-table-info', label: 'Sub-osc level', values: 11,   clearAction: 'clearCustomSubLevelTable' }
 };
 
+function listenTableImport(eventName, key) {
+    const table = CUSTOM_TABLE_INFO[key];
+    listenEvent(eventName, (ok) => {
+        const el = document.getElementById(table.elementId);
+        if (el) {
+            el.innerText = ok ? ('Custom Table Loaded (' + table.values + ' values)')
+                              : 'IMPORT FAILED - Check CSV format';
+        }
+        showNotification(ok ? (table.label + ' table imported.')
+                            : (table.label + ' table import failed - check the CSV format.'),
+                         ok ? 'success' : 'error');
+    });
+}
+
+listenTableImport('onDacTableImport', 'dacHz');
+listenTableImport('onVcaTableImport', 'vcaGain');
+listenTableImport('onLfoSpeedTableImport', 'lfoSpeed');
+listenTableImport('onLfoRampTableImport', 'lfoRamp');
+listenTableImport('onSubLevelTableImport', 'subLevel');
+
+// --- CUSTOM TABLE STATUS + CLEAR ---
+// Un boton CLEAR por tabla (modals.js) y un badge con el estado REAL: `hasCustom*`
+// lo manda el bridge en `onCustomTableState`, porque una tabla importada
+// sobrevive a reiniciar y la etiqueta fija de fabrica mentiria.
 function setCustomTableBadge(key, active) {
     const info = CUSTOM_TABLE_INFO[key];
     if (!info) return;
