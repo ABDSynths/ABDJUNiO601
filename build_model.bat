@@ -71,7 +71,7 @@ if !ERRORLEVEL! NEQ 0 (
 )
 
 echo [INFO] Building standalone...
-"%CMAKE_PATH%" --build "%BUILD_DIR%" --config Release --target ABDSimpleJuno106_Standalone
+"%CMAKE_PATH%" --build "%BUILD_DIR%" --config Release --target ABDJUNiO601_Standalone
 if !ERRORLEVEL! NEQ 0 (
     echo [ERROR] Build failed with code !ERRORLEVEL!
     goto error
