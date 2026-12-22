@@ -57,6 +57,22 @@ abd_add_synth_plugin(
     AU_SUBTYPE_CODE "JUNO"
 )
 
+set(JUNIO_ROM_BANK_SIDECAR "${JUNIO_ROOT}/Roland_D50.abdbank")
+if(NOT EXISTS "${JUNIO_ROM_BANK_SIDECAR}")
+    set(JUNIO_ROM_BANK_SIDECAR "${JUNIO_ROOT}/Tests/fixtures/Roland_D50.abdbank")
+endif()
+if(EXISTS "${JUNIO_ROM_BANK_SIDECAR}")
+    foreach(_tgt IN ITEMS ABDJUNiO601_Standalone ABDJUNiO601_VST3 ABDJUNiO601_CLAP)
+        if(TARGET ${_tgt})
+            add_custom_command(TARGET ${_tgt} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${_tgt}>/FactoryBanks/ABDJUNiO601"
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${JUNIO_ROM_BANK_SIDECAR}" "$<TARGET_FILE_DIR:${_tgt}>/FactoryBanks/ABDJUNiO601/Roland_D50.abdbank"
+                COMMENT "Staging Roland_D50.abdbank sidecar seed next to ${_tgt}"
+            )
+        endif()
+    endforeach()
+endif()
+
 if(WIN32 AND TARGET ABDJUNiO601_Standalone AND EXISTS "${JUNIO_ROOT}/Resources/icon.rc")
     target_sources(ABDJUNiO601_Standalone PRIVATE "${JUNIO_ROOT}/Resources/icon.rc")
 endif()
