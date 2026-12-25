@@ -58,7 +58,7 @@ async function initAudioContext() {
 
         state.workletNode.port.onmessage = (event) => {
             if (event.data && event.data.type === 'status' && event.data.ready) {
-                console.log('✅ [WASM Backend] AudioWorklet C++ DSP Ready!');
+                console.log('[WASM Backend] AudioWorklet C++ DSP Ready!');
                 state.workletNode.port.postMessage({ type: 'set_model', model: state.currentModel });
                 state.workletNode.port.postMessage({ type: 'set_params', params: state.parameterCache });
             }
@@ -74,7 +74,7 @@ async function initAudioContext() {
 
         state.isAudioStarted = true;
         state.isInitializing = false;
-        console.log('🔊 [WASM Backend] AudioWorklet Pipeline Active');
+        console.log('[WASM Backend] AudioWorklet Pipeline Active');
         return true;
     } catch (e) {
         state.isInitializing = false;

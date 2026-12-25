@@ -71,15 +71,15 @@ class ABDJUNiO601WasmProcessor extends AudioWorkletProcessor {
             }
 
             if (!this.bufferPtr) {
-                console.error('❌ [WasmProcessor] Failed to allocate WASM heap buffer via _malloc');
+                console.error('[WasmProcessor] Failed to allocate WASM heap buffer via _malloc');
                 return;
             }
 
             this.isWasmReady = true;
             this.port.postMessage({ type: 'status', ready: true });
-            console.log('✅ [WasmProcessor] Motor DSP C++ inicializado correctamente en AudioWorklet.');
+            console.log('[WasmProcessor] Motor DSP C++ inicializado correctamente en AudioWorklet.');
         } catch (e) {
-            console.error('❌ [WasmProcessor] Error inicializando motor WebAssembly:', e);
+            console.error('[WasmProcessor] Error inicializando motor WebAssembly:', e);
         }
     }
 
