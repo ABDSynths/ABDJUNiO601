@@ -22,16 +22,16 @@
     bottom: -60px;
     left: 50%;
     transform: translateX(-50%);
-    background: rgba(10, 10, 10, 0.95);
-    border: 1.5px solid #fa0;
-    color: #fff;
+    background: color-mix(in srgb, var(--color-bg-base) 95%, transparent);
+    border: 1.5px solid var(--color-warning);
+    color: var(--color-text-main);
     padding: 12px 24px;
     border-radius: 4px;
     font-family: 'Inter', sans-serif;
     font-size: 14px;
     font-weight: 600;
     letter-spacing: 0.5px;
-    box-shadow: 0 4px 20px rgba(0,0,0,0.8), 0 0 10px rgba(255, 170, 0, 0.2);
+    box-shadow: 0 4px 20px color-mix(in srgb, var(--color-bg-base) 80%, transparent), 0 0 10px color-mix(in srgb, var(--color-warning) 20%, transparent);
     z-index: 10000;
     transition: all 0.4s cubic-bezier(0.18, 0.89, 0.32, 1.28);
     display: flex;
@@ -47,12 +47,12 @@
 }
 
 .notification-toast.error {
-    border-color: #f44;
-    box-shadow: 0 4px 20px rgba(0,0,0,0.8), 0 0 10px rgba(255, 68, 68, 0.2);
+    border-color: var(--color-danger);
+    box-shadow: 0 4px 20px color-mix(in srgb, var(--color-bg-base) 80%, transparent), 0 0 10px color-mix(in srgb, var(--color-danger) 20%, transparent);
 }
 
 .notification-toast.success {
-    border-color: #0f0;
-    box-shadow: 0 4px 20px rgba(0,0,0,0.8), 0 0 10px rgba(0, 255, 0, 0.2);
+    border-color: var(--color-success);
+    box-shadow: 0 4px 20px color-mix(in srgb, var(--color-bg-base) 80%, transparent), 0 0 10px color-mix(in srgb, var(--color-success) 20%, transparent);
 }
 

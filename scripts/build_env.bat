@@ -76,29 +76,63 @@ if not defined CMAKE_PATH (
 )
 
 rem --- Emscripten -------------------------------------------------------------
-rem Orden: EMSDK del entorno, D:\desarrollos\emsdk, C:\emsdk.
+rem Regla de la casa, la misma que con JUCE: variable de entorno primero y,
+rem si no vale, una carpeta relativa a este repo. Nada de letras de disco:
+rem antes se probaban D:\desarrollos\emsdk y C:\emsdk, y en otra maquina el
+rem configure caia sin decir por que.
+rem   1. EMSDK_ROOT, EMSDK y EMSDK_PATH: la raiz puesta a mano o por un
+rem      emsdk_env.bat ya activo en esta consola. Se prueban las tres, en ese
+rem      orden, y gana la primera que tenga emsdk_env.bat dentro: una variable
+rem      que apunte a otro sitio no puede tapar a la siguiente que si sirve.
+rem   2. ..\..\emsdk y ..\..\..\emsdk: la instalacion junto a la suite, dos y
+rem      tres niveles por encima de scripts\.
+rem Las comillas se quitan porque estas variables llegan a veces con ellas
+rem literales (set EMSDK="D:\...") y entonces exist no acierta nunca.
+rem EMSDK_PATH es a la vez entrada y salida: se guarda antes de limpiarla.
+set "EMSDK_CAND="
+if defined EMSDK_PATH set "EMSDK_CAND=%EMSDK_PATH:"=%"
 set "EMSDK_PATH="
-if defined EMSDK if exist "%EMSDK%\emsdk_env.bat" set "EMSDK_PATH=%EMSDK%"
-if not defined EMSDK_PATH if exist "D:\desarrollos\emsdk\emsdk_env.bat" set "EMSDK_PATH=D:\desarrollos\emsdk"
-if not defined EMSDK_PATH if exist "C:\emsdk\emsdk_env.bat" set "EMSDK_PATH=C:\emsdk"
+if defined EMSDK_ROOT call :EmsdkTry "%EMSDK_ROOT%"
+if defined EMSDK call :EmsdkTry "%EMSDK%"
+if defined EMSDK_CAND call :EmsdkTry "%EMSDK_CAND%"
+set "EMSDK_CAND="
+for %%I in ("%~dp0..\..\emsdk" "%~dp0..\..\..\emsdk") do if not defined EMSDK_PATH if exist "%%~fI\emsdk_env.bat" set "EMSDK_PATH=%%~fI"
 set "EMSDK_ENV="
 if defined EMSDK_PATH set "EMSDK_ENV=%EMSDK_PATH%\emsdk_env.bat"
 
 rem --- JUCE -------------------------------------------------------------------
-rem Orden: JUCE_PATH del entorno, D:\desarrollos\juce (copia de referencia),
-rem la copia del repo y, por ultimo, C:\JUCE. Los .bat lo pasan a CMake como
-rem -DJUCE_PATH para que no se use en silencio una copia distinta del repo.
+rem Orden: JUCE_PATH del entorno y, si no vale, la copia del repo (..\JUCE).
+rem No hay rutas con letra de disco: antes se colaban D:\desarrollos\juce y
+rem C:\JUCE, y en otra maquina el configure caia sin decir por que.
+rem Los .bat lo pasan a CMake como -DJUCE_PATH para que no se use en silencio
+rem una copia distinta del repo.
+if defined JUCE_PATH set JUCE_PATH=%JUCE_PATH:"=%
 set "JUCE_REPO="
 if exist "%~dp0..\JUCE\CMakeLists.txt" for %%I in ("%~dp0..\JUCE") do set "JUCE_REPO=%%~fI"
-if not defined JUCE_PATH if exist "D:\desarrollos\juce\CMakeLists.txt" set "JUCE_PATH=D:\desarrollos\juce"
 if not defined JUCE_PATH if defined JUCE_REPO set "JUCE_PATH=%JUCE_REPO%"
-if not defined JUCE_PATH if exist "C:\JUCE\CMakeLists.txt" set "JUCE_PATH=C:\JUCE"
+if not defined JUCE_PATH (
+    echo [ERROR] No se encontro JUCE.
+    echo   Define JUCE_PATH con la raiz de JUCE, o deja la copia en JUCE\
+    echo   dentro de este repo. Sin JUCE, CMake no configura.
+    exit /b 1
+)
 
 exit /b 0
 
 rem ============================================================================
 rem Subrutinas
 rem ============================================================================
+
+:EmsdkTry
+rem %1 = raiz candidata de emsdk. Deja EMSDK_PATH puesta si ahi vive
+rem emsdk_env.bat, y no la toca si ya estaba: la primera raiz que vale gana.
+if defined EMSDK_PATH goto :eof
+set "_EMSDK_TRY=%~1"
+set "_EMSDK_TRY=%_EMSDK_TRY:"=%"
+if "%_EMSDK_TRY:~-1%"=="\" set "_EMSDK_TRY=%_EMSDK_TRY:~0,-1%"
+if exist "%_EMSDK_TRY%\emsdk_env.bat" set "EMSDK_PATH=%_EMSDK_TRY%"
+set "_EMSDK_TRY="
+goto :eof
 
 :ConfigureRetry
 rem CMake configure con reintento --fresh. %1 = -S, %2 = -B, %3 = aviso previo;

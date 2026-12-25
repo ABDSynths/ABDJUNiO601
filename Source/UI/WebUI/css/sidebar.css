@@ -41,7 +41,7 @@
     height: 28px;
     background: var(--metal-highlight);
     border: 1px solid var(--black);
-    color: #aaa;
+    color: var(--color-text-muted);
     font-size: 9px;
     font-weight: 900;
     cursor: pointer;
@@ -120,13 +120,13 @@
 .shadow-grid {
     padding: 5px 8px;
     /* Reduced from 10px */
-    background: rgba(0, 0, 0, 0.3);
+    background: color-mix(in srgb, var(--color-bg-base) 30%, transparent);
     border-radius: 4px;
-    border: 1px solid rgba(255, 255, 255, 0.05);
+    border: 1px solid color-mix(in srgb, var(--color-text-main) 5%, transparent);
 }
 
 .num-btn[data-active="true"] {
-    background: linear-gradient(to bottom, #ccc, #888);
+    background: linear-gradient(to bottom, var(--color-text-muted), var(--color-text-muted));
     color: var(--black);
 }
 

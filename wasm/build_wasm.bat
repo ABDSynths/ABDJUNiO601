@@ -4,10 +4,8 @@ setlocal enabledelayedexpansion
 rem ============================================================================
 rem build_wasm.bat - Compila el motor DSP de ABDJUNiO601 a WebAssembly
 rem ----------------------------------------------------------------------------
-rem Usa scripts\build_env.bat para localizar el Emscripten SDK (D:\desarrollos
-rem \emsdk) y los modulos JUCE (D:\desarrollos\juce). Los modulos se compilan
-rem directamente desde el SDK: el repo ya no guarda copias de juce_core,
-rem juce_dsp ni juce_audio_basics.
+rem Usa scripts\build_env.bat para localizar el Emscripten SDK (D:\desarrollos\emsdk).
+rem Build C++20 puro (0 JUCE).
 rem Salida: Source\UI\WebUI\wasm\abdjunio601_wasm.js (+ .wasm embebido).
 rem ============================================================================
 
@@ -16,15 +14,9 @@ cd /d "%~dp0.."
 call "scripts\build_env.bat"
 if errorlevel 1 exit /b 1
 
-if not defined JUCE_PATH (
-    echo [ERROR] JUCE no encontrado ^(se esperaba D:\desarrollos\juce o JUCE_PATH^).
-    exit /b 1
-)
-
 echo ========================================
-echo  ABDJUNiO601 WASM Build
+echo  ABDJUNiO601 WASM Build (Pure C++20)
 echo ========================================
-echo [INFO] JUCE:  %JUCE_PATH%
 echo [INFO] CMake: %CMAKE_PATH%
 if defined EMSDK_PATH echo [INFO] EMSDK: %EMSDK_PATH%
 
@@ -42,7 +34,8 @@ if errorlevel 1 if defined EMSDK_PATH (
 )
 where emcmake >nul 2>&1
 if errorlevel 1 (
-    echo [ERROR] emcmake no encontrado. Activa el emsdk ^(%EMSDK_ENV%^) o revisa D:\desarrollos\emsdk.
+    echo [ERROR] emcmake no encontrado. Define EMSDK_PATH con la raiz de tu emsdk,
+    echo   o deja la carpeta emsdk al lado de la de la suite ^(..\..\emsdk^).
     exit /b 1
 )
 
@@ -50,11 +43,11 @@ rem --- 2. Configurar y compilar -----------------------------------------------
 if not exist "wasm\build" mkdir "wasm\build"
 
 echo [1/2] Configuring CMake with Emscripten (Ninja)...
-call emcmake cmake -S wasm -B wasm\build -G Ninja -DCMAKE_BUILD_TYPE=Release -DJUCE_MODULES_DIR="%JUCE_PATH%\modules"
+call emcmake cmake -S wasm -B wasm\build -G Ninja -DCMAKE_BUILD_TYPE=Release
 if !ERRORLEVEL! NEQ 0 (
-    echo [WARN] Configuracion fallida ^(cache de otro emsdk o de otra copia de JUCE?^). Reintentando con --fresh...
+    echo [WARN] Configuracion fallida ^(cache de otro emsdk?^). Reintentando con --fresh...
     if exist "wasm\build\CMakeCache.txt" del /q "wasm\build\CMakeCache.txt"
-    call emcmake cmake --fresh -S wasm -B wasm\build -G Ninja -DCMAKE_BUILD_TYPE=Release -DJUCE_MODULES_DIR="%JUCE_PATH%\modules"
+    call emcmake cmake --fresh -S wasm -B wasm\build -G Ninja -DCMAKE_BUILD_TYPE=Release
     if !ERRORLEVEL! NEQ 0 (
         echo [ERROR] CMake configuration failed!
         exit /b 1

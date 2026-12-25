@@ -74,12 +74,13 @@ void ChorusBBD::setMode(Mode m)
     }
 }
 
-void ChorusBBD::process(juce::AudioBuffer<float>& buffer)
+void ChorusBBD::process(abd::synth::AudioBlockView buffer)
 {
     if (mode == Mode::Off) return;
 
     const int numSamples  = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
+    if (numChannels <= 0 || numSamples <= 0) return;
 
     float* L = buffer.getWritePointer(0);
     float* R = numChannels > 1 ? buffer.getWritePointer(1) : nullptr;
@@ -96,7 +97,12 @@ void ChorusBBD::process(juce::AudioBuffer<float>& buffer)
 
     const float centerDelayMs = (mode == Mode::ChorusII) ? calDelayII : calDelayI;
     const float currentRate   = (mode == Mode::ChorusBoth) ? calBothRate : lfoRate;
-    const double phaseInc     = juce::MathConstants<double>::twoPi * currentRate / sr;
+#if defined(ABD_EMBEDDED_FLOAT32)
+    const abd::synth::PhaseReal twoPiPhase = JunoPure::kTwoPiF;
+#else
+    const abd::synth::PhaseReal twoPiPhase = JunoPure::kTwoPiD;
+#endif
+    const abd::synth::PhaseReal phaseInc = twoPiPhase * static_cast<abd::synth::PhaseReal>(currentRate) / static_cast<abd::synth::PhaseReal>(sr);
 
     // Apply sat boost to line saturation
     float drive     = 0.1f * calSatBoost;
@@ -119,7 +125,7 @@ void ChorusBBD::process(juce::AudioBuffer<float>& buffer)
         }
         else
         {
-            double norm = lfoPhase / juce::MathConstants<double>::twoPi;
+            double norm = static_cast<double>(lfoPhase) / JunoPure::kTwoPiD;
             lfo         = 1.0f - 4.0f * (float)std::abs(norm - 0.5);
         }
 
@@ -215,7 +221,7 @@ void ChorusBBD::process(juce::AudioBuffer<float>& buffer)
         if (R) R[s] = outR;
 
         lfoPhase += phaseInc;
-        if (lfoPhase >= juce::MathConstants<double>::twoPi)
-            lfoPhase -= juce::MathConstants<double>::twoPi;
+        if (lfoPhase >= twoPiPhase)
+            lfoPhase -= twoPiPhase;
     }
 }

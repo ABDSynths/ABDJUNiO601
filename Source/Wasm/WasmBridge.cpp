@@ -16,6 +16,7 @@
 #include "WasmBridge.h"
 #include "../Core/JunoEngine.h"
 #include "../Core/JunoModelConfig.h"
+#include "../Core/JunoTapeDecoder.h"
 #include "../Core/JunoVoiceManager.h"
 #include "../Core/PerformanceState.h"
 #include "../Core/SynthParams.h"
@@ -28,6 +29,7 @@
 #include "../Synth/JunoTapeEcho.h"
 #include "../Synth/JunoVCF.h"
 #include "../Synth/JunoVoice.h"
+#include "SynthCore/EngineTypes.h"
 
 #include <cmath>
 #include <cstring>
@@ -184,9 +186,11 @@ void wasm_process_audio(float* output, int numSamples, int lfoTrig)
 
     if (numSamples > 16384) numSamples = 16384;
 
+    std::memset(gOutputChannels[0], 0, static_cast<size_t>(numSamples) * sizeof(float));
+    std::memset(gOutputChannels[1], 0, static_cast<size_t>(numSamples) * sizeof(float));
+
     float* channels[2] = {gOutputChannels[0], gOutputChannels[1]};
-    juce::AudioBuffer<float> buffer(channels, 2, numSamples);
-    buffer.clear();
+    abd::synth::AudioBlockView buffer(channels, 2, numSamples);
 
     // En el 106 `lfoTrig` es el pulsador; en el 6/60 es el switch AUTO/MAN.
     const bool lfoFlag = lfoTrig != 0;
@@ -196,10 +200,8 @@ void wasm_process_audio(float* output, int numSamples, int lfoTrig)
                                           : abd::synth::LfoTriggerMode::kAuto);
 
     // Flat contiguous non-interleaved copy (L L ... R R ...) for fast zero-copy JS subarray copies
-    const float* srcL = buffer.getReadPointer(0);
-    const float* srcR = buffer.getReadPointer(1);
-    std::memcpy(output, srcL, numSamples * sizeof(float));
-    std::memcpy(output + numSamples, srcR, numSamples * sizeof(float));
+    std::memcpy(output, gOutputChannels[0], static_cast<size_t>(numSamples) * sizeof(float));
+    std::memcpy(output + numSamples, gOutputChannels[1], static_cast<size_t>(numSamples) * sizeof(float));
 }
 
 void wasm_set_parameter(const char* key, float value)
@@ -262,4 +264,17 @@ void wasm_set_model(int model)
 {
     if (gEngine)
         gEngine->setTargetModel(model);
+}
+
+const char* wasm_decode_tape_wav(const unsigned char* wavData, int wavLen)
+{
+    static std::string gLastTapeJson;
+    if (!wavData || wavLen <= 0)
+    {
+        gLastTapeJson = R"({"success":false,"format":"tape","totalPatches":0,"error":"Empty WAV buffer"})";
+        return gLastTapeJson.c_str();
+    }
+    const auto report = JunoTapeDecoder::analyzeWavBytes(wavData, static_cast<std::size_t>(wavLen));
+    gLastTapeJson     = JunoTapeDecoder::reportToSmartImportJson(report, "tape.wav");
+    return gLastTapeJson.c_str();
 }

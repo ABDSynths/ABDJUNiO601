@@ -58,14 +58,14 @@
     <div id="synth-app">
         <!-- Repair Overlay Easter Egg -->
         <div id="repair-bg-overlay">
-            <div class="repair-bg-slide" id="repair-bg-1" style="background-image: url('interior.jpg');"></div>
-            <div class="repair-bg-slide" id="repair-bg-2" style="background-image: url('interior_2.jpg');"></div>
-            <div class="repair-bg-slide" id="repair-bg-3" style="background-image: url('interior_3.jpg');"></div>
+            <div class="repair-bg-slide" id="repair-bg-1" style="background-image: url('interior.webp');"></div>
+            <div class="repair-bg-slide" id="repair-bg-2" style="background-image: url('interior_2.webp');"></div>
+            <div class="repair-bg-slide" id="repair-bg-3" style="background-image: url('interior_3.webp');"></div>
         </div>
 
-        <!-- 1. TOP BAR (FULL MENU) -->
+        <!-- 1. TOP BAR (SynthNavBar compartido; proxy legado oculto) -->
         <header id="top-bar">
-            <div class="menu-nav">
+            <div class="menu-nav hidden" aria-hidden="true">
                 <div class="menu-item">
                     File
                     <ul class="dropdown">
@@ -109,7 +109,7 @@
                 <div class="menu-item" onclick="showBrowser()" style="color: var(--juno-blue); font-weight: bold; margin-left: 20px;">[ BROWSER ]</div>
             </div>
             <div style="display: flex; align-items: center; gap: 15px; margin-right: 10px;">
-                <button id="wasm-audio-toggle-btn" class="topbar-audio-btn" style="background:#1e1e1e;border:1px solid #ff4444;color:#ff4444;font-family:monospace;font-size:10px;padding:3px 10px;border-radius:4px;cursor:pointer;font-weight:bold;transition:all 0.2s ease;">🔇 ACTIVAR AUDIO WEB</button>
+                <button id="wasm-audio-toggle-btn" class="topbar-audio-btn" style="background:#1e1e1e;border:1px solid #ff4444;color:#ff4444;font-family:monospace;font-size:10px;padding:3px 10px;border-radius:4px;cursor:pointer;font-weight:bold;transition:all 0.2s ease;">ACTIVAR AUDIO WEB</button>
                 <select id="model-profile-select" style="background:#1e1e1e;color:#fa0;border:1px solid #333;font-family:monospace;font-size:10px;padding:2px 5px;border-radius:3px;cursor:pointer;">
                     <option value="0" selected>SUPER SIX HYBRID</option>
                     <option value="1">JUNO-106</option>
@@ -283,7 +283,7 @@
                                     </div>
                                     <div class="perf-tab-btn" id="tab-btn-delay" onclick="switchPerformanceTab('delay')">
                                         <div class="tab-led delay-tab-led" id="led-tab-delay"></div>
-                                        DELAY
+                                        FX
                                     </div>
                                 </div>
                             </div>
@@ -406,8 +406,10 @@
                             <div id="arp-bpm-indicator" class="arp-bpm-hidden">120 BPM</div>
                     </div>
 
-                        <!-- PANEL DELAY -->
+                        <!-- PANEL DELAY (Re201Faceplate compartido + proxy legado oculto) -->
                         <div class="perf-tab-content hidden" id="panel-delay">
+                            <div id="junio-re201-mount"></div>
+                            <div class="hidden" aria-hidden="true">
                             <!-- Tape Echo SVG: always visible when tab is active, behind controls -->
                             <div id="tape-echo-visual">
                                 <svg viewBox="0 0 220 85" xmlns="http://www.w3.org/2000/svg">
@@ -586,6 +588,7 @@
                                     <div class="nav-led"></div>
                                     <div class="nav-lbl delay-nav-lbl">Advanced</div>
                                 </div>
+                            </div>
                             </div>
                         </div>
                     </div>
@@ -1018,30 +1021,7 @@
         </div>
     </div>
 
-    <!-- 4. MODALS -->
-    <div id="modal-about" class="modal-overlay">
-        <div id="about-modal" class="about-modal">
-            <div class="about-header">
-                <span class="about-title">ABD JUNiO 601</span>
-                <div class="about-header-actions">
-                    <button id="about-repair-btn" class="repair-btn" onclick="startRepairSequence()">🔧</button>
-                    <button class="close-btn" onclick="hideAbout()">&times;</button>
-                </div>
-            </div>
-            <div class="about-content">
-                <div class="about-version">Version 1.3.0</div>
-                <p>A meticulous "Gold Standard" emulation of the classic 1982 analog poly-synth.</p>
-                <p>Precision-engineered for harmonic richness, thermal variance, and authentic BBD chorus character.</p>
-                <div class="about-credits">
-                    <div class="credit-line">Built by <span class="brand">ABD-IA</span></div>
-                    <div class="credit-desc">Gold Standard Recreation</div>
-                </div>
-            </div>
-            <div class="about-footer">
-                <button class="sq beige" onclick="hideAbout()">OK</button>
-            </div>
-        </div>
-    </div>
+    <!-- 4. MODALS (About gestionado por AboutDialog unico de ABDShared) -->
     <!-- UNIFIED SETTINGS & CALIBRATION MODAL (content injected by modals.js) -->
     <div id="modal-globalSettings" class="modal-overlay"></div>
 
@@ -1102,17 +1082,73 @@
     </div>
 
     <!-- WASM standalone backend shim (harmless in native JUCE mode: getBackend() finds __JUCE__ first) -->
+    <script src="parts/wasm-backend-data.js"></script>
+    <script src="parts/wasm-backend-libs.js"></script>
+    <script src="parts/wasm-backend-audio.js"></script>
+    <script src="parts/wasm-backend-sysex.js"></script>
+    <script src="parts/wasm-backend-preset.js"></script>
     <script src="wasm-backend.js"></script>
+    <script src="parts/modals-settings.js"></script>
+    <script src="parts/modals-settings2.js"></script>
+    <script src="parts/modals-settings3.js"></script>
+    <script src="parts/modals-browser.js"></script>
+    <script src="parts/modals-smartimport.js"></script>
     <script src="modals.js"></script>
+    <script src="parts/bridge-core-globals.js"></script>
+    <script src="parts/bridge-core-callnative.js"></script>
+    <script src="parts/bridge-core-juce.js"></script>
+    <script src="parts/bridge-core-lcd.js"></script>
+    <script src="parts/bridge-core-model-visibility.js"></script>
+    <script src="parts/bridge-core-ui-product-names.js"></script>
+    <script src="parts/bridge-core-init-data.js"></script>
+    <script src="parts/bridge-core-init-events1.js"></script>
+    <script src="parts/bridge-core-init-ui.js"></script>
+    <script src="parts/bridge-core-init-events2.js"></script>
+    <script src="parts/bridge-core-init-theme.js"></script>
     <script src="bridge-core.js"></script>
+    <script src="parts/ui-sliders-setup.js"></script>
+    <script src="parts/ui-sliders-buttons.js"></script>
+    <script src="parts/ui-sliders-input.js"></script>
+    <script src="parts/ui-sliders-sync1.js"></script>
+    <script src="parts/ui-sliders-sync2.js"></script>
+    <script src="parts/ui-sliders-lfo.js"></script>
     <script src="ui-sliders.js"></script>
+    <script src="parts/ui-modals-tabs.js"></script>
+    <script src="parts/ui-modals-ui.js"></script>
+    <script src="parts/ui-modals-tables.js"></script>
+    <script src="parts/ui-modals-save.js"></script>
     <script src="ui-modals.js"></script>
+    <script src="parts/smart-import-waveform.js"></script>
+    <script src="parts/smart-import-display.js"></script>
     <script src="smart-import.js"></script>
     <script src="ui-keyboard.js"></script>
+    <script src="parts/theme-delay.js"></script>
+    <script src="parts/theme-nav.js"></script>
+    <script src="parts/theme-delay-controls.js"></script>
+    <script src="parts/theme-delay-views.js"></script>
+    <script src="parts/theme-skins.js"></script>
+    <script src="parts/theme-tapes.js"></script>
     <script src="theme-manager.js"></script>
+    <script src="parts/service-detect.js"></script>
+    <script src="parts/service-constants.js"></script>
+    <script src="parts/service-mode-core.js"></script>
+    <script src="parts/service-mode-render.js"></script>
+    <script src="parts/service-mode-actions.js"></script>
     <script src="service.js"></script>
+    <script src="parts/browser-core.js"></script>
+    <script src="parts/browser-crud.js"></script>
+    <script src="parts/browser-preset.js"></script>
+    <script src="parts/browser-saveas.js"></script>
+    <script src="parts/browser-file.js"></script>
+    <script src="parts/browser-nav.js"></script>
+    <script src="parts/browser-render-cat.js"></script>
+    <script src="parts/browser-render-lib.js"></script>
+    <script src="parts/browser-render-presets.js"></script>
+    <script src="parts/browser-render-misc.js"></script>
     <script src="browser.js"></script>
     <script type="module" src="junio-unitkit.js"></script>
+    <script type="module" src="junio-navbar-host.js"></script>
+    <script type="module" src="junio-re201-host.js"></script>
 </body>
 
 </html>

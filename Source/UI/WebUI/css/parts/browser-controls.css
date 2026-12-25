@@ -1,0 +1,46 @@
+/* Browser controls & buttons */
+#browser-search {
+    background: color-mix(in srgb, var(--color-bg-base) 50%, transparent);
+    border: 1px solid var(--color-panel-border);
+    border-radius: 20px;
+    padding: 8px 20px;
+    width: 250px;
+    color: var(--color-text-main);
+    font-size: 13px;
+    outline: none;
+    transition: border-color 0.3s;
+}
+#browser-search:focus { border-color: var(--active-accent); }
+.footer-action-btn {
+    flex: 1;
+    min-width: 80px;
+    padding: 6px 4px;
+    font-size: 10px;
+    background: var(--color-bg-base);
+    color: var(--color-text-muted);
+    border: 1px solid var(--color-panel-border);
+    border-radius: 3px;
+    cursor: pointer;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    transition: all 0.2s;
+}
+.footer-action-btn:hover {
+    background: var(--color-panel-border);
+    color: var(--color-text-main);
+}
+.footer-action-btn.primary {
+    background: var(--color-danger) !important;
+    border-color: var(--color-danger) !important;
+    color: var(--color-text-main) !important;
+    font-weight: bold;
+    box-shadow: 0 0 12px color-mix(in srgb, var(--color-danger) 30%, transparent);
+}
+.footer-action-btn.primary:hover {
+    background: var(--color-danger) !important;
+    box-shadow: 0 0 18px color-mix(in srgb, var(--color-danger) 50%, transparent);
+}
+.footer-action-btn:disabled {
+    opacity: 0.3;
+    pointer-events: none;
+}

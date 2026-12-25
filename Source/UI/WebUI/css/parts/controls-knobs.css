@@ -1,0 +1,41 @@
+.knob-ring {
+    width: var(--knob-size);
+    height: var(--knob-size);
+    background: url('../knob.png') no-repeat center;
+    background-size: contain;
+    position: relative;
+    cursor: ns-resize;
+}
+.knob {
+    position: absolute;
+    width: 2px;
+    height: 6px;
+    background: var(--white);
+    left: 50%;
+    top: 17px;
+    transform: translateX(-50%);
+    transform-origin: center 13px;
+    box-shadow: 0 0 2px color-mix(in srgb, var(--color-bg-base) 50%, transparent);
+    border-radius: 1px;
+}
+.knob.lit {
+    background: var(--color-accent);
+    box-shadow: 0 0 4px var(--color-accent);
+}
+.dknob {
+    width: 44px;
+    height: 44px;
+    background: url('../knob.png') no-repeat center;
+    background-size: contain;
+    position: relative;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.dknob .val {
+    font-family: 'Microgramma', sans-serif;
+    font-size: 10px;
+    color: var(--color-text-muted);
+    pointer-events: none;
+}

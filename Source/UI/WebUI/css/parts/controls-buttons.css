@@ -1,0 +1,76 @@
+.sw-unit {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    height: var(--slider-height);
+    width: 50px;
+}
+.sw-unit.small {
+    justify-content: center;
+}
+.sw-lbl {
+    font-family: 'Microgramma', sans-serif;
+    font-size: 9px;
+    font-weight: 900;
+    color: var(--white);
+    margin-bottom: 5px;
+}
+.sw-lbl.top {
+    margin-bottom: 2px;
+}
+.sw-lbl.bot,
+.sw-lbl.env {
+    margin-top: 2px;
+}
+.sw-path {
+    width: 30px;
+    height: 54px;
+    position: relative;
+    background: transparent;
+}
+.sw-peg {
+    position: absolute;
+    width: 30px;
+    height: 54px;
+    left: 0;
+    top: 0;
+    background: url('../switch_down.png') no-repeat center;
+    background-size: contain;
+    pointer-events: none;
+    transition: none;
+}
+[data-state="1"] .sw-peg {
+    background-image: url('../switch_up.png');
+}
+.sq {
+    width: 44px;
+    height: 32px;
+    background: transparent;
+    border: 1px solid var(--color-panel-bg);
+    border-radius: 4px;
+    color: var(--color-text-muted);
+    font-family: 'Microgramma', sans-serif;
+    font-size: 8px;
+    font-weight: 700;
+    text-transform: uppercase;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.sq:hover {
+    background: var(--color-panel-bg);
+    border-color: var(--color-text-muted);
+    color: var(--color-text-main);
+}
+.sq.active {
+    background: var(--color-danger);
+    border-color: var(--color-danger);
+    color: var(--color-text-main);
+    box-shadow: 0 0 15px color-mix(in srgb, var(--color-danger) 40%, transparent);
+}

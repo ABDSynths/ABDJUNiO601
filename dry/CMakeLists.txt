@@ -1,78 +1,54 @@
 cmake_minimum_required(VERSION 3.22)
 project(ABDJUNiO601_Dry VERSION 1.0.0 LANGUAGES C CXX)
 
-set(CMAKE_CXX_STANDARD 20)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
-
 if(MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
+if(DEFINED ENV{ABDSHARED_CODE_DIR} AND NOT DEFINED ABDSHARED_CODE_DIR)
+    set(ABDSHARED_CODE_DIR "$ENV{ABDSHARED_CODE_DIR}")
+endif()
+if(NOT DEFINED ABDSHARED_CODE_DIR)
+    set(ABDSHARED_CODE_DIR "${CMAKE_CURRENT_LIST_DIR}/../../ABDShared/Code")
+endif()
+set(ABDSHARED_CODE_DIR "${ABDSHARED_CODE_DIR}" CACHE PATH "Path to ABDShared Code directory")
+
+include("${ABDSHARED_CODE_DIR}/PluginWrapper/PluginWrapper.cmake")
+abd_init_dry_project()
+add_subdirectory("${ABDSHARED_CODE_DIR}" "${CMAKE_BINARY_DIR}/ABDShared_build")
+include("${ABDSHARED_CODE_DIR}/PluginWrapper/SynthFactory.cmake")
+
 set(JUNIO_ROOT "${CMAKE_CURRENT_LIST_DIR}/..")
-
-# 1. ABDShared (100% JUCE-free PluginWrapper + DspCore)
-set(ABDSHARED_BUILD_AUTOUPDATER OFF CACHE BOOL "" FORCE)
-set(ABDSHARED_BUILD_HARDWAREDRIVERS OFF CACHE BOOL "" FORCE)
-set(ABDSHARED_BUILD_BANKMANAGER OFF CACHE BOOL "" FORCE)
-set(ABDSHARED_BUILD_AUDIOCOMPARATOR OFF CACHE BOOL "" FORCE)
-set(ABDSHARED_BUILD_PLUGINWRAPPER ON CACHE BOOL "" FORCE)
-
-add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../../ABDShared/Code" "${CMAKE_BINARY_DIR}/ABDShared_build")
-
-# 2. Core DSP C++20 puro (desde DspSources.cmake, 0 JUCE)
 include("${JUNIO_ROOT}/DspSources.cmake")
 
-# 3. Engine library + Plugin targets (CLAP, VST3, VST2, Standalone)
 add_library(abdjunio601_engine STATIC
     "${CMAKE_CURRENT_LIST_DIR}/JunioPluginAdapter.cpp"
     ${JUNO_CORE_PURE_FULL_SOURCES}
 )
+target_include_directories(abdjunio601_engine PUBLIC "${JUNIO_ROOT}/Source" "${ABDSHARED_CODE_DIR}")
+target_link_libraries(abdjunio601_engine PUBLIC ABDShared::PluginWrapper ABDShared::SynthCore)
 
-target_compile_definitions(abdjunio601_engine PUBLIC
-    ABDJUNIO601_PURE_CORE=1
-)
-
-target_include_directories(abdjunio601_engine PUBLIC
-    "${JUNIO_ROOT}/Source"
-    "${JUNIO_ROOT}/../ABDShared/Code"
-)
-
-target_link_libraries(abdjunio601_engine PUBLIC
-    ABDShared::PluginWrapper
-    ABDShared::SynthCore
-)
-
-abd_add_synth_plugin(
+abd_declare_synth_plugin_from_manifest(
     TARGET ABDJUNiO601
-    OUTPUT_NAME "ABDJUNiO601"
+    ROOT_DIR "${JUNIO_ROOT}"
     ENGINE_LIB abdjunio601_engine
     WEBUI_DIST_DIR "${JUNIO_ROOT}/Source/UI/WebUI/dist"
     WEBUI_SOURCE_DIR "${JUNIO_ROOT}/Source/UI/WebUI"
-    BUNDLE_IDENTIFIER "com.abdsynths.abdjunio601"
-    BUNDLE_VERSION "1.0.0"
-    VST3_TUID "414244534A554E4F0000000000000009"
-    AU_MANUFACTURER_NAME "ABD Synths"
-    AU_MANUFACTURER_CODE "ABDS"
-    AU_SUBTYPE_CODE "JUNO"
+    VERSION "1.0.0"
 )
 
-set(JUNIO_ROM_BANK_SIDECAR "${JUNIO_ROOT}/Roland_D50.abdbank")
-if(NOT EXISTS "${JUNIO_ROM_BANK_SIDECAR}")
-    set(JUNIO_ROM_BANK_SIDECAR "${JUNIO_ROOT}/Tests/fixtures/Roland_D50.abdbank")
-endif()
-if(EXISTS "${JUNIO_ROM_BANK_SIDECAR}")
-    foreach(_tgt IN ITEMS ABDJUNiO601_Standalone ABDJUNiO601_VST3 ABDJUNiO601_CLAP)
-        if(TARGET ${_tgt})
-            add_custom_command(TARGET ${_tgt} POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${_tgt}>/FactoryBanks/ABDJUNiO601"
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${JUNIO_ROM_BANK_SIDECAR}" "$<TARGET_FILE_DIR:${_tgt}>/FactoryBanks/ABDJUNiO601/Roland_D50.abdbank"
-                COMMENT "Staging Roland_D50.abdbank sidecar seed next to ${_tgt}"
-            )
-        endif()
-    endforeach()
-endif()
+enable_testing()
+abd_add_synth_tier1_gate(
+    TARGET ABDJUNiO601_Tier1Gate
+    PLUGIN_TARGET ABDJUNiO601
+    ENGINE_LIB abdjunio601_engine
+    GOLDEN_FILE "${JUNIO_ROOT}/Tests/fixtures/golden_audio.json"
+)
 
-if(WIN32 AND TARGET ABDJUNiO601_Standalone AND EXISTS "${JUNIO_ROOT}/Resources/icon.rc")
-    target_sources(ABDJUNiO601_Standalone PRIVATE "${JUNIO_ROOT}/Resources/icon.rc")
-endif()
+add_executable(ABDJUNiO601_TapeDecoderTest
+    "${JUNIO_ROOT}/Tests/JunoTapeDecoderTest.cpp"
+)
+target_include_directories(ABDJUNiO601_TapeDecoderTest PRIVATE "${JUNIO_ROOT}/Source" "${ABDSHARED_CODE_DIR}")
+target_compile_definitions(ABDJUNiO601_TapeDecoderTest PRIVATE JUNO_TEST_ROOT="${JUNIO_ROOT}")
+set_target_properties(ABDJUNiO601_TapeDecoderTest PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+add_test(NAME ABDJUNiO601_TapeDecoderTest COMMAND ABDJUNiO601_TapeDecoderTest)

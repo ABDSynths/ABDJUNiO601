@@ -1,7 +1,8 @@
 #pragma once
 
 #include "JunoConstants.h"
-#include <JuceHeader.h>
+#include "JunoPureUtils.h"
+#include <cmath>
 
 /**
  * SynthParams - Parameter definitions for JUNiO 601
@@ -204,15 +205,15 @@ struct SynthParams
     float portamentoRateST   = 0.0f;
 
     // --- Metadata ---
-    juce::String patchName    = "INITIAL PATCH";
-    juce::String author       = "ABD-IA";
-    juce::String category     = "Unknown";
-    juce::String tags         = "";
-    juce::String notes        = "";
-    juce::String creationDate = "";
-    bool isFavorite           = false;
-    bool arpHold              = false; // latched: el arp sigue al soltar
-    bool memoryProtect        = false; // [New] Hardware-accurate write protection
+    SynthString patchName    = "INITIAL PATCH";
+    SynthString author       = "ABD-IA";
+    SynthString category     = "Unknown";
+    SynthString tags         = "";
+    SynthString notes        = "";
+    SynthString creationDate = "";
+    bool isFavorite          = false;
+    bool arpHold             = false; // latched: el arp sigue al soltar
+    bool memoryProtect       = false; // [New] Hardware-accurate write protection
 
     // Diagnostic Cycle States (Read-only for UI)
     int hpfCyclePos     = -1; // -1 = Off, 0-3 = Active position
@@ -257,123 +258,8 @@ struct SynthParams
     float delayReverbDecay  = 0.5f;  // 0.0 - 1.0 feedback decay of reverb
     float delayEchoIsolator = 0.5f;  // 0.0 - 1.0 feedback LPF cutoff of delay
 
-#if defined(COMPILING_JUNO106)
-#define GET_MODEL_DCO(p) 2
-#define GET_MODEL_HPF(p) 2
-#define GET_MODEL_VCF(p) 2
-#define GET_MODEL_ADSR(p) 2
-#define GET_MODEL_CHORUS(p) 2
-// -1 no significa "off" para el motor (compara con 2). Ver ArpModelGate.h.
-#define GET_MODEL_ARP(p) 2
-#define GET_MODEL_POLY(p) 2
-#define GET_MODEL_PORTA(p) 2
-#define GET_MODEL_UNISON(p) 2
-#elif defined(COMPILING_JUNO60)
-#define GET_MODEL_DCO(p) 1
-#define GET_MODEL_HPF(p) 1
-#define GET_MODEL_VCF(p) 1
-#define GET_MODEL_ADSR(p) 1
-#define GET_MODEL_CHORUS(p) 1
-#define GET_MODEL_ARP(p) 1
-#define GET_MODEL_POLY(p) 1
-#define GET_MODEL_PORTA(p) 1
-#define GET_MODEL_UNISON(p) 1
-#elif defined(COMPILING_JUNO6)
-#define GET_MODEL_DCO(p) 0
-#define GET_MODEL_HPF(p) 0
-#define GET_MODEL_VCF(p) 0
-#define GET_MODEL_ADSR(p) 0
-#define GET_MODEL_CHORUS(p) 0
-#define GET_MODEL_ARP(p) 0
-#define GET_MODEL_POLY(p) 0
-#define GET_MODEL_PORTA(p) 0
-#define GET_MODEL_UNISON(p) 0
-#else
-// Híbrido / Conmutable en caliente (Super Juno SIX)
-#define GET_MODEL_DCO(p) (p).modelDCO
-#define GET_MODEL_HPF(p) (p).modelHPF
-#define GET_MODEL_VCF(p) (p).modelVCF
-#define GET_MODEL_ADSR(p) (p).modelADSR
-#define GET_MODEL_CHORUS(p) (p).modelChorus
-#define GET_MODEL_ARP(p) (p).modelArp
-#define GET_MODEL_POLY(p) (p).modelPoly
-#define GET_MODEL_PORTA(p) (p).modelPorta
-#define GET_MODEL_UNISON(p) (p).modelUnison
-#endif
-
-    bool isSamePatch(const SynthParams& other, bool includeMetadata = false) const
-    {
-        const float tol = 0.008f; // [Fix] Increased tolerance for 7-bit SysEx quantization (1/127 approx 0.0078)
-
-        if (includeMetadata)
-        {
-            if (patchName != other.patchName || author != other.author ||
-                category != other.category || tags != other.tags ||
-                notes != other.notes || creationDate != other.creationDate ||
-                isFavorite != other.isFavorite)
-                return false;
-        }
-
-        return dcoRange == other.dcoRange &&
-               sawOn == other.sawOn &&
-               pulseOn == other.pulseOn &&
-               std::abs(pwmAmount - other.pwmAmount) < tol &&
-               pwmMode == other.pwmMode &&
-               std::abs(subOscLevel - other.subOscLevel) < tol &&
-               std::abs(noiseLevel - other.noiseLevel) < tol &&
-               std::abs(lfoToDCO - other.lfoToDCO) < tol &&
-               std::abs(vcfFreq - other.vcfFreq) < tol &&
-               std::abs(resonance - other.resonance) < tol &&
-               std::abs(envAmount - other.envAmount) < tol &&
-               std::abs(attack - other.attack) < tol &&
-               std::abs(decay - other.decay) < tol &&
-               std::abs(sustain - other.sustain) < tol &&
-               std::abs(release - other.release) < tol &&
-               std::abs(lfoRate - other.lfoRate) < tol &&
-               std::abs(lfoDelay - other.lfoDelay) < tol &&
-               chorus1 == other.chorus1 &&
-               chorus2 == other.chorus2 &&
-               vcaMode == other.vcaMode &&
-               std::abs(vcaLevel - other.vcaLevel) < tol &&
-               std::abs(lfoToVCF - other.lfoToVCF) < tol &&
-               std::abs(kybdTracking - other.kybdTracking) < tol &&
-               vcfPolarity == other.vcfPolarity &&
-               hpfFreq == other.hpfFreq &&
-               std::abs(hpfFreqFine - other.hpfFreqFine) < tol;
-    }
+    bool isSamePatch(const SynthParams& other, bool includeMetadata = false) const;
 };
 
-/**
- * [VCA/Chorus Audit] Authentic Juno-106 Chorus Constants (Service Manual Aligned)
- */
-struct JunoChorusConstants
-{
-    // [Fidelidad] Medidas de servicio (BDD capacitor 2.2 uF): 0.47Hz y 0.78Hz
-    static constexpr float kRateI  = 0.47f;
-    static constexpr float kDepthI = 0.15f;
-    static constexpr float kDelayI = 14.5f;
-
-    static constexpr float kRateII  = 0.78f;
-    static constexpr float kDepthII = 0.35f;
-    static constexpr float kDelayII = 14.5f;
-
-    static constexpr float kRateIII  = 0.9f;
-    static constexpr float kDepthIII = 0.25f;
-    static constexpr float kDelayIII = 12.0f;
-
-    // [Fidelidad] El nivel de ruido de los BBD es constante e independiente del modo
-    static constexpr float kNoiseLevel = 0.0006f;
-};
-
-struct JunoTimeCurves
-{
-    static constexpr float kAttackMin  = 0.0015f; // [Fidelity] 1.5ms
-    static constexpr float kAttackMax  = 3.0f;
-    static constexpr float kDecayMin   = 0.0015f;
-    static constexpr float kDecayMax   = 12.0f;
-    static constexpr float kReleaseMin = 0.0015f;
-    static constexpr float kReleaseMax = 12.0f;
-
-    static constexpr float kLfoMinHz = 0.1f;
-    static constexpr float kLfoMaxHz = 30.0f;
-};
+#include "SynthParamsCompare.h"
+#include "SynthParamsConstants.h"

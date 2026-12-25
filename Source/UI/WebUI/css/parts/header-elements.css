@@ -1,0 +1,69 @@
+#header-panel {
+    height: var(--header-height);
+    background: color-mix(in srgb, var(--color-bg-base) 40%, transparent);
+    display: grid;
+    grid-template-columns: 230px 60px 1fr 400px;
+    align-items: center;
+    padding: 0 15px;
+    gap: 15px;
+    border-bottom: 2px solid var(--black);
+    box-shadow: var(--panel-shadow);
+}
+#sysex-zone {
+    height: 55px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.sysex-copy-column {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+}
+.sysex-display-col {
+    flex: 1;
+    height: 100%;
+    border: 1px solid var(--color-bg-base);
+    background: var(--black);
+    border-radius: 4px;
+    padding: 3px 8px;
+    display: flex;
+    flex-direction: column;
+}
+.zone-label-mini {
+    font-size: 9px;
+    font-weight: 900;
+    color: var(--color-text-muted);
+    text-transform: uppercase;
+    font-family: var(--main-font);
+}
+#copy-syx-btn {
+    width: 20px;
+    height: 20px;
+    cursor: pointer;
+    transition: all 0.1s;
+}
+#copy-syx-btn.beige {
+    background: var(--beige-btn);
+    border: 2px solid var(--color-text-muted);
+    box-shadow: 0 2px 0 var(--color-panel-border);
+}
+#copy-syx-btn.beige:active,
+#copy-syx-btn.beige.pushed {
+    background: var(--color-text-main);
+    box-shadow: 0 0 0 transparent;
+    transform: translateY(2px);
+}
+#copy-syx-btn:active {
+    background: var(--juno-blue);
+    color: var(--white);
+    transform: translateY(1px);
+}
+.zone-label {
+    font-size: 9px;
+    font-weight: 900;
+    color: var(--color-text-muted);
+    margin-bottom: 1px;
+    text-transform: uppercase;
+}

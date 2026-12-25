@@ -1,0 +1,22 @@
+@import '@abdsynths/shared/styles/tokens.css';
+
+:root {
+  --juno-red: var(--color-accent);
+  --juno-blue: var(--color-text-main);
+  --juno-grey: var(--color-text-muted);
+  --juno-orange: var(--color-warning);
+  --juno-beige: var(--color-bg-base);
+
+  --bg-synth: var(--color-bg-base);
+  --metal-dark: var(--color-panel-bg);
+  --metal-highlight: var(--color-panel-surface);
+  --led-red: var(--color-danger);
+  --lcd-green: var(--color-success);
+  --lcd-red: var(--color-danger);
+  --text-label: var(--color-text-muted);
+  --panel-border: var(--color-panel-border);
+  --ivory: var(--color-bg-base);
+  --ebony: var(--color-panel-bg);
+  --black: var(--color-bg-base);
+  --white: var(--color-text-main);
+}

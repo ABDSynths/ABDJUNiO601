@@ -4,7 +4,7 @@ namespace ABD
 {
 JunoVoiceManager::JunoVoiceManager()
 {
-    currentActiveVoices.store(8);
+    currentActiveVoices.store(std::min(8, MAX_VOICES));
     polyMode = 1;
     for (auto& ts : voiceTimestamps) ts.store(0);
 }
@@ -29,7 +29,7 @@ void JunoVoiceManager::updateParams(const SynthParams& params)
         requestedVoices--;
     }
 
-    currentActiveVoices.store(juce::jlimit(1, (int)MAX_VOICES, requestedVoices));
+    currentActiveVoices.store(std::clamp(requestedVoices, 1, (int)MAX_VOICES));
     currentModelPoly.store(GET_MODEL_POLY(params));
 
     // Resolve poly mode and portamento based on model routing
@@ -58,9 +58,9 @@ void JunoVoiceManager::forceUpdate()
     }
 }
 
-void JunoVoiceManager::renderNextBlock(juce::AudioBuffer<float>& buffer, int startSample, int numSamples, const std::vector<float>& lfoBuffer)
+void JunoVoiceManager::renderNextBlock(abd::synth::AudioBlockView buffer, int startSample, int numSamples, const float* lfoData, int lfoSize)
 {
-    const juce::ScopedLock sl(lock);
+    std::lock_guard<std::mutex> sl(lock);
     auto& voices = allocator.getVoices();
     int solo     = soloVoice.load();
 
@@ -80,7 +80,7 @@ void JunoVoiceManager::renderNextBlock(juce::AudioBuffer<float>& buffer, int sta
             float neighborOut = voices[(i + 1) % currentActiveVoices].lastActiveOutputLevel();
 
             // Set dynamic state for agnostic render
-            voices[i].setLfoBuffer(&lfoBuffer);
+            voices[i].setLfoBuffer(lfoData, lfoSize);
             voices[i].setCrosstalk(neighborOut);
             voices[i].setUnisonCount(currentActiveVoices.load());
 
@@ -106,7 +106,7 @@ void JunoVoiceManager::setPolyMode(int mode)
 
 void JunoVoiceManager::noteOn(int /*midiChannel*/, int midiNote, float velocity)
 {
-    const juce::ScopedLock sl(lock);
+    std::lock_guard<std::mutex> sl(lock);
     currentTimestamp++;
     auto& voices = allocator.getVoices();
 
@@ -164,7 +164,7 @@ void JunoVoiceManager::noteOn(int /*midiChannel*/, int midiNote, float velocity)
 
 void JunoVoiceManager::noteOff(int /*midiChannel*/, int midiNote, float /*velocity*/)
 {
-    const juce::ScopedLock sl(lock);
+    std::lock_guard<std::mutex> sl(lock);
     auto& voices = allocator.getVoices();
 
     if (polyMode == 3)
@@ -185,128 +185,4 @@ void JunoVoiceManager::noteOff(int /*midiChannel*/, int midiNote, float /*veloci
     }
 }
 
-int JunoVoiceManager::findFreeVoiceIndex()
-{
-    auto& voices = allocator.getVoices();
-    // [Fidelidad Hardware]
-    // En Juno-106 (modelPoly == 2), la alternancia entre los dos chips PIT 8253 usa {0, 2, 4, 1, 3, 5}.
-    // En Juno-6 y Juno-60 (modelPoly == 0 y 1), el MCU 8049 rota de forma correlativa secuencial: 0 -> 1 -> 2 -> 3 -> 4 -> 5.
-    static const int voiceOrder106[MAX_VOICES] = {0, 2, 4, 1, 3, 5};
-    if (polyMode == 1)
-    {
-        int startIndex = nextPoly1Index;
-        bool is106     = (currentModelPoly.load() == 2) && (currentActiveVoices == 6);
-        for (int i = 0; i < currentActiveVoices; ++i)
-        {
-            int currentPatternIdx = (startIndex + i) % currentActiveVoices;
-            int voiceIdx          = is106 ? voiceOrder106[currentPatternIdx] : currentPatternIdx;
-            if (!voices[voiceIdx].isGateOnActive())
-            {
-                nextPoly1Index = (currentPatternIdx + 1) % currentActiveVoices;
-                return voiceIdx;
-            }
-        }
-    }
-    else if (polyMode == 2 || polyMode == 3)
-    {
-        for (int i = 0; i < currentActiveVoices; ++i)
-        {
-            if (!voices[i].isGateOnActive()) return i;
-        }
-    }
-    return -1;
-}
-
-int JunoVoiceManager::findVoiceToSteal()
-{
-    auto& voices = allocator.getVoices();
-    if (polyMode == 2)
-    {
-        int highestNote = -1;
-        int stealIdx    = -1;
-        for (int i = 0; i < currentActiveVoices; ++i)
-        {
-            if (voices[i].isActive())
-            {
-                int note = voices[i].getCurrentNote();
-                if (note > highestNote)
-                {
-                    highestNote = note;
-                    stealIdx    = i;
-                }
-            }
-        }
-        if (stealIdx != -1) return stealIdx;
-    }
-    int oldestIndex       = -1;
-    uint64_t minTimestamp = UINT64_MAX;
-    for (int i = 0; i < currentActiveVoices; ++i)
-    {
-        if (voices[i].isActive() && !voices[i].isGateOnActive())
-        {
-            if (voiceTimestamps[i] < minTimestamp)
-            {
-                minTimestamp = voiceTimestamps[i];
-                oldestIndex  = i;
-            }
-        }
-    }
-    if (oldestIndex == -1)
-    {
-        for (int i = 0; i < currentActiveVoices; ++i)
-        {
-            if (voices[i].isActive())
-            {
-                if (voiceTimestamps[i] < minTimestamp)
-                {
-                    minTimestamp = voiceTimestamps[i];
-                    oldestIndex  = i;
-                }
-            }
-        }
-    }
-    return oldestIndex;
-}
-
-void JunoVoiceManager::outputActiveVoiceInfo()
-{
-    auto& voices = allocator.getVoices();
-    juce::String state;
-    for (int i = 0; i < currentActiveVoices; ++i)
-    {
-        state += "[" + juce::String(i) + ":" + (voices[i].isActive() ? juce::String(voices[i].getCurrentNote()) : ".") + "] ";
-    }
-    DBG("Voices: " << state);
-}
-
-void JunoVoiceManager::setAllNotesOff()
-{
-    allocator.allNotesOff();
-}
-
-bool JunoVoiceManager::anyVoiceActive() const
-{
-    return allocator.getNumActiveVoices() > 0;
-}
-
-void JunoVoiceManager::setBenderAmount(float v)
-{
-    auto& voices = allocator.getVoices();
-    for (auto& voice : voices) voice.setBender(v);
-}
-void JunoVoiceManager::setPortamentoEnabled(bool b)
-{
-    auto& voices = allocator.getVoices();
-    for (auto& voice : voices) voice.setPortamentoEnabled(b);
-}
-void JunoVoiceManager::setPortamentoTime(float v)
-{
-    auto& voices = allocator.getVoices();
-    for (auto& voice : voices) voice.setPortamentoTime(v);
-}
-void JunoVoiceManager::setPortamentoLegato(bool b)
-{
-    auto& voices = allocator.getVoices();
-    for (auto& voice : voices) voice.setPortamentoLegato(b);
-}
 } // namespace ABD

@@ -29,7 +29,7 @@ JunoLFO::JunoLFO()
 
 void JunoLFO::prepare(double sr, int maxBlockSize)
 {
-    juce::ignoreUnused(maxBlockSize);
+    (void)maxBlockSize;
     sampleRate = sr;
     analog.setSampleRate(sr);
     analog.setShape((int)abd::synth::LfoAnalog::Shape::kTriangle);
@@ -60,12 +60,12 @@ void JunoLFO::reset()
 
 void JunoLFO::setDepth(float amount)
 {
-    depth = juce::jlimit(0.0f, 1.0f, amount);
+    depth = std::clamp(amount, 0.0f, 1.0f);
 }
 
 void JunoLFO::setDelay(float seconds)
 {
-    delay = juce::jlimit(0.0f, delayMaxSeconds, seconds);
+    delay = std::clamp(seconds, 0.0f, delayMaxSeconds);
 }
 
 void JunoLFO::noteOn()
@@ -221,14 +221,14 @@ float JunoLFO::processAnalog(float lfoRateSlider)
 
     if (!analog.isTempoSync())
     {
-        analog.setRate(profile.rateHz(juce::jlimit(0.0f, 1.0f, lfoRateSlider)));
+        analog.setRate(profile.rateHz(std::clamp(lfoRateSlider, 0.0f, 1.0f)));
     }
     analog.setDelay(0.0f); // el fade-in lo hace el perfil (RC), no LfoAnalog
 
     // Delay RC del circuito: 1 - exp(-t/tau). JunoLFO::setDelay recibe segundos y
     // el motor declara el recorrido global con setDelayMax; el perfil 6/60 aplica
     // su propia ley RC, no un tope de manual escondido en lfoDelayMax.
-    const float tau = profile.delayTauSeconds(juce::jlimit(0.0f, 1.0f, delay / delayMaxSeconds));
+    const float tau = profile.delayTauSeconds(std::clamp(delay / delayMaxSeconds, 0.0f, 1.0f));
     if (tau > 0.0005f && mAnalogFade < 1.0f)
     {
         mAnalogTime += 1.0 / sampleRate;

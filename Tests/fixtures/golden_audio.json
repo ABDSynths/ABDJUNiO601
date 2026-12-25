@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "engineId": "abdjunio601",
+  "rmsL": 0.04278365,
+  "rmsR": 0.04173644,
+  "peakL": 3.99598765,
+  "peakR": 3.99598765,
+  "dcL": -0.00001185,
+  "dcR": 0.00000161,
+  "lowBandRms": 0.02052387,
+  "midBandRms": 0.02071996,
+  "highBandRms": 0.01209967,
+  "zeroCrossRate": 0.07811111,
+  "nanInfCount": 0
+}

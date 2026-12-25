@@ -1,0 +1,106 @@
+.painter-tape {
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%) rotate(var(--tape-rot, -1.5deg));
+  padding: 3px 10px 2px;
+  font-family: 'Fragment Mono', monospace;
+  font-size: 8px;
+  font-weight: bold;
+  border-radius: 0;
+  cursor: pointer;
+  text-transform: uppercase;
+  transition: all 0.2s ease;
+  z-index: 101;
+  white-space: nowrap;
+  clip-path: polygon(
+      0% 8%, 3% 0%, 8% 5%, 15% 1%, 22% 6%, 30% 2%, 38% 7%, 45% 0%, 52% 4%, 60% 1%, 68% 6%, 75% 2%, 82% 5%, 90% 0%, 95% 4%, 100% 1%,
+      100% 92%, 97% 100%, 92% 95%, 85% 99%, 78% 94%, 70% 98%, 62% 93%, 55% 100%, 48% 96%, 40% 99%, 32% 94%, 25% 98%, 18% 95%, 10% 100%, 5% 96%, 0% 99%
+  );
+  filter: hue-rotate(var(--tape-rot, 0deg)) drop-shadow(1.5px 2px 1.5px color-mix(in srgb, var(--color-bg-base) 35%, transparent));
+}
+
+.painter-tape::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+      linear-gradient(to left,
+          color-mix(in srgb, var(--color-bg-base) 18%, transparent) 0%,
+          color-mix(in srgb, var(--color-bg-base) 8%, transparent) 8%,
+          color-mix(in srgb, var(--color-bg-base) 2%, transparent) 20%,
+          transparent 35%
+      ),
+      repeating-linear-gradient(
+          90deg,
+          transparent 0px,
+          color-mix(in srgb, var(--color-bg-base) 2%, transparent) 1px,
+          transparent 2px,
+          color-mix(in srgb, var(--color-text-main) 4%, transparent) 3px
+      );
+  pointer-events: none;
+  z-index: 1;
+}
+
+.painter-tape::after {
+  content: '';
+  position: absolute;
+  bottom: -2px;
+  left: 2px;
+  right: 2px;
+  height: 3px;
+  background:
+      linear-gradient(90deg,
+          transparent 0%,
+          color-mix(in srgb, var(--color-bg-base) 12%, transparent) 15%,
+          color-mix(in srgb, var(--color-bg-base) 18%, transparent) 30%,
+          color-mix(in srgb, var(--color-bg-base) 22%, transparent) 50%,
+          color-mix(in srgb, var(--color-bg-base) 18%, transparent) 70%,
+          color-mix(in srgb, var(--color-bg-base) 12%, transparent) 85%,
+          transparent 100%
+      ),
+      color-mix(in srgb, var(--color-bg-base) 8%, transparent);
+  filter: blur(0.4px);
+  pointer-events: none;
+}
+
+.painter-tape.tape-stain::after {
+  bottom: auto;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 100%;
+  width: 100%;
+  background:
+      radial-gradient(ellipse 9px 7px at var(--stain-x, 65%) var(--stain-y, 40%),
+          transparent 50%, color-mix(in srgb, var(--color-bg-base) 9%, transparent) 55%,
+          color-mix(in srgb, var(--color-bg-base) 13%, transparent) 60%,
+          color-mix(in srgb, var(--color-bg-base) 6%, transparent) 70%,
+          transparent 75%);
+  filter: blur(0.3px);
+}
+
+.painter-tape.tape-crease::before {
+  background:
+      linear-gradient(to left,
+          color-mix(in srgb, var(--color-bg-base) 18%, transparent) 0%,
+          color-mix(in srgb, var(--color-bg-base) 8%, transparent) 8%,
+          color-mix(in srgb, var(--color-bg-base) 2%, transparent) 20%,
+          transparent 35%
+      ),
+      linear-gradient(155deg,
+          transparent 0%,
+          transparent 44%,
+          color-mix(in srgb, var(--color-text-main) 8%, transparent) 45%,
+          color-mix(in srgb, var(--color-bg-base) 6%, transparent) 46%,
+          transparent 48%,
+          transparent 100%
+      ),
+      repeating-linear-gradient(
+          90deg,
+          transparent 0px,
+          color-mix(in srgb, var(--color-bg-base) 2%, transparent) 1px,
+          transparent 2px,
+          color-mix(in srgb, var(--color-text-main) 4%, transparent) 3px
+      );
+}

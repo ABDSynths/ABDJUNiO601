@@ -3,16 +3,24 @@
 #include "VoiceBase.h"
 #include <array>
 #include <functional>
+#include <utility>
 
-namespace ABD {
+namespace ABD
+{
 
-enum class PolyMode { Poly1, Poly2, Unison };
+enum class PolyMode
+{
+    Poly1,
+    Poly2,
+    Unison
+};
 
 template <typename VoiceType, int MAX_VOICES>
 class VoiceAllocator
 {
     static_assert(std::is_base_of_v<VoiceBase, VoiceType>,
                   "VoiceType must inherit from VoiceBase");
+
 public:
     using VoiceArray = std::array<VoiceType, MAX_VOICES>;
 
@@ -37,18 +45,24 @@ public:
         portaLegato_ = legato;
     }
 
-    //── NoteOn ────────────────────────────────────────────────────────────────
+    // ── NoteOn ────────────────────────────────────────────────────────────────
     void noteOn(int note, float velocity)
     {
         switch (mode_)
         {
-            case PolyMode::Poly1:   allocPoly1(note, velocity); break;
-            case PolyMode::Poly2:   allocPoly2(note, velocity); break;
-            case PolyMode::Unison:  allocUnison(note, velocity); break;
+            case PolyMode::Poly1:
+                allocPoly1(note, velocity);
+                break;
+            case PolyMode::Poly2:
+                allocPoly2(note, velocity);
+                break;
+            case PolyMode::Unison:
+                allocUnison(note, velocity);
+                break;
         }
     }
 
-    //── NoteOff ───────────────────────────────────────────────────────────────
+    // ── NoteOff ───────────────────────────────────────────────────────────────
     void noteOff(int note, float velocity)
     {
         for (auto& v : voices_)
@@ -62,39 +76,56 @@ public:
             if (v.isActive()) v.noteOff(0.f);
     }
 
-    //── Render ────────────────────────────────────────────────────────────────
-    void renderNextBlock(juce::AudioBuffer<float>& buffer,
-                          int startSample, int numSamples)
+    // ── Render ────────────────────────────────────────────────────────────────
+    void renderNextBlock(abd::synth::AudioBlockView buffer,
+                         int startSample, int numSamples)
     {
         for (auto& v : voices_)
             if (v.isActive())
                 v.renderNextBlock(buffer, startSample, numSamples);
     }
 
-    //── Acceso directo ────────────────────────────────────────────────────────
-    VoiceArray&       getVoices()       noexcept { return voices_; }
+    template <typename AudioBufferLike,
+              typename = decltype(std::declval<AudioBufferLike&>().getArrayOfWritePointers()),
+              typename = decltype(std::declval<AudioBufferLike&>().getNumChannels()),
+              typename = decltype(std::declval<AudioBufferLike&>().getNumSamples())>
+    void renderNextBlock(AudioBufferLike& buffer,
+                         int startSample, int numSamples)
+    {
+        abd::synth::AudioBlockView view(buffer.getArrayOfWritePointers(),
+                                        buffer.getNumChannels(),
+                                        buffer.getNumSamples());
+        renderNextBlock(view, startSample, numSamples);
+    }
+
+    // ── Acceso directo ────────────────────────────────────────────────────────
+    VoiceArray& getVoices() noexcept { return voices_; }
     const VoiceArray& getVoices() const noexcept { return voices_; }
     int getNumActiveVoices() const noexcept
     {
         int n = 0;
-        for (auto& v : voices_) if (v.isActive()) ++n;
+        for (auto& v : voices_)
+            if (v.isActive()) ++n;
         return n;
     }
 
 private:
     VoiceArray voices_;
-    PolyMode   mode_          { PolyMode::Poly1 };
-    int        roundRobinIdx_ { 0 };
-    float      portaTime_     { 0.f };
-    bool       portaLegato_   { false };
+    PolyMode mode_{PolyMode::Poly1};
+    int roundRobinIdx_{0};
+    float portaTime_{0.f};
+    bool portaLegato_{false};
 
-    //── Algoritmos de asignación ──────────────────────────────────────────────
-    void allocPoly1(int note, float vel)  // Round-robin
+    // ── Algoritmos de asignación ──────────────────────────────────────────────
+    void allocPoly1(int note, float vel) // Round-robin
     {
         // Si la nota ya está sonando, reutilizar esa voz
         for (auto& v : voices_)
             if (v.isActive() && v.getNote() == note)
-            { v.noteOn(note, vel); return; }
+            {
+                v.noteOn(note, vel);
+                return;
+            }
 
         // Siguiente voz libre en round-robin
         for (int i = 0; i < MAX_VOICES; ++i)
@@ -113,17 +144,20 @@ private:
         roundRobinIdx_ = (roundRobinIdx_ + 1) % MAX_VOICES;
     }
 
-    void allocPoly2(int note, float vel)  // Lowest-free (estático)
+    void allocPoly2(int note, float vel) // Lowest-free (estático)
     {
         for (auto& v : voices_)
             if (!v.isActive())
-            { v.noteOn(note, vel); return; }
+            {
+                v.noteOn(note, vel);
+                return;
+            }
 
         // Stealing: la voz más silenciosa (índice 0 como fallback)
         voices_[0].noteOn(note, vel);
     }
 
-    void allocUnison(int note, float vel)  // Todas las voces
+    void allocUnison(int note, float vel) // Todas las voces
     {
         for (auto& v : voices_)
             v.noteOn(note, vel);

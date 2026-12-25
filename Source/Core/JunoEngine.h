@@ -3,14 +3,27 @@
 #include "../Synth/ChorusBBD.h"
 #include "../Synth/JunoArpeggiator.h"
 #include "../Synth/JunoLFO.h"
-#include "../Synth/JunoTapeEcho.h"
 #include "JunoModelConfig.h"
+#include "JunoPureUtils.h"
 #include "JunoVoiceManager.h"
 #include "PerformanceState.h"
+#include "SynthCore/EngineTypes.h"
+#include "SynthCore/LinearSmoother.h"
 #include "SynthParams.h"
-#include <JuceHeader.h>
-#include <memory>
+#include <algorithm>
+#include <array>
+#include <utility>
+#if !defined(ABD_EMBEDDED_STATIC)
 #include <vector>
+#endif
+
+#ifndef ABDJUNIO601_FX_PROFILE
+#define ABDJUNIO601_FX_PROFILE 1
+#endif
+
+#if ABDJUNIO601_FX_PROFILE >= 1
+#include "../Synth/JunoTapeEcho.h"
+#endif
 
 class CalibrationSettings;
 
@@ -53,8 +66,21 @@ public:
     // en MAN); `lfoMode` es el estado sostenido AUTO/MAN del 6/60. Van separados
     // porque el switch no es un pulsador: el processor entrega uno u otro segun
     // el modelo.
-    void process(SynthParams& params, juce::AudioBuffer<float>& buffer, int numSamples,
+    void process(SynthParams& params, abd::synth::AudioBlockView buffer, int numSamples,
                  bool lfoTriggerPulse, abd::synth::LfoTriggerMode lfoMode);
+
+    template <typename AudioBufferLike,
+              typename = decltype(std::declval<AudioBufferLike&>().getArrayOfWritePointers()),
+              typename = decltype(std::declval<AudioBufferLike&>().getNumChannels()),
+              typename = decltype(std::declval<AudioBufferLike&>().getNumSamples())>
+    void process(SynthParams& params, AudioBufferLike& buffer, int numSamples,
+                 bool lfoTriggerPulse, abd::synth::LfoTriggerMode lfoMode)
+    {
+        abd::synth::AudioBlockView view(buffer.getArrayOfWritePointers(),
+                                        buffer.getNumChannels(),
+                                        buffer.getNumSamples());
+        process(params, view, numSamples, lfoTriggerPulse, lfoMode);
+    }
 
     void noteOn(int channel, int midiNote, float velocity);
     void noteOff(int channel, int midiNote, float velocity);
@@ -94,13 +120,13 @@ public:
 
 private:
     void updateThermalDrift(SynthParams& params);
-    void renderAudio(SynthParams& params, juce::AudioBuffer<float>& buffer, int numSamples,
+    void renderAudio(SynthParams& params, abd::synth::AudioBlockView buffer, int numSamples,
                      bool lfoTriggerPulse, abd::synth::LfoTriggerMode lfoMode);
     void startVoice(int channel, int midiNote, float velocity);
-    void applyChorus(const SynthParams& params, juce::AudioBuffer<float>& buffer, int numSamples);
-    void processMasterEffects(SynthParams& params, juce::AudioBuffer<float>& buffer, int numSamples);
-    void applyTapeEcho(SynthParams& params, juce::AudioBuffer<float>& buffer, int numSamples);
-    void applyNoiseFloor(const SynthParams& params, juce::AudioBuffer<float>& buffer, int numSamples);
+    void applyChorus(const SynthParams& params, abd::synth::AudioBlockView buffer, int numSamples);
+    void processMasterEffects(SynthParams& params, abd::synth::AudioBlockView buffer, int numSamples);
+    void applyTapeEcho(SynthParams& params, abd::synth::AudioBlockView buffer, int numSamples);
+    void applyNoiseFloor(const SynthParams& params, abd::synth::AudioBlockView buffer, int numSamples);
     void updateArpFromParams(const SynthParams& params);
     void processArpeggiator(int numSamples);
 
@@ -108,28 +134,33 @@ private:
     ABD::PerformanceState performanceState;
     ChorusBBD chorus;
     JunoLFO masterLFO;
-    std::unique_ptr<JunoArpeggiator> arpeggiator;
+    JunoArpeggiator arpeggiator;
+#if ABDJUNIO601_FX_PROFILE >= 1
     JunoTapeEcho tapeEcho;
+#endif
     AnalogFloorNoise dryNoise;
     RailRipple dryRipple;
 
-    juce::dsp::ProcessorDuplicator<juce::dsp::IIR::Filter<float>, juce::dsp::IIR::Coefficients<float>> dcBlocker;
-    juce::AudioBuffer<float> chorusNoiseBuffer;
+    std::array<JunoPure::JunoBiquad2, 2> dcBlocker;
+#if defined(ABD_EMBEDDED_STATIC)
+    std::array<float, ABD_EMBEDDED_MAX_BLOCK_SIZE + 128> lfoBuffer{};
+#else
     std::vector<float> lfoBuffer;
-    juce::LinearSmoothedValue<float> smoothedSagGain;
+#endif
+    abd::synth::LinearSmoother<float> smoothedSagGain;
 
-    juce::Random chorusNoiseGen;
-    juce::Random masterNoiseGen;
+    JunoPure::JunoFastRng chorusNoiseGen;
+    JunoPure::JunoFastRng masterNoiseGen;
 
-    float chorusLfoPhaseI          = 0.0f;
-    float chorusLfoPhaseII         = 0.0f;
-    int powerOnDelaySamples        = 0;
-    bool wasAnyNoteHeld            = false;
-    bool noteStartedSinceLastBlock = false;
-    float globalDriftAudible       = 0.0f;
-    int thermalCounter             = 0;
-    float thermalTarget            = 0.0f;
-    double lfoTimeAccumulator      = 0.0;
+    float chorusLfoPhaseI                    = 0.0f;
+    float chorusLfoPhaseII                   = 0.0f;
+    int powerOnDelaySamples                  = 0;
+    bool wasAnyNoteHeld                      = false;
+    bool noteStartedSinceLastBlock           = false;
+    float globalDriftAudible                 = 0.0f;
+    int thermalCounter                       = 0;
+    float thermalTarget                      = 0.0f;
+    abd::synth::PhaseReal lfoTimeAccumulator = 0;
 
     double sampleRate    = 44100.0;
     int targetModel      = JUNO_TARGET_MODEL;
@@ -141,5 +172,6 @@ private:
 
     TapeEchoCal tapeEchoCal;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(JunoEngine)
+    JunoEngine(const JunoEngine&)            = delete;
+    JunoEngine& operator=(const JunoEngine&) = delete;
 };

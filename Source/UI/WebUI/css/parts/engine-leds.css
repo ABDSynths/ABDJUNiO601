@@ -1,0 +1,13 @@
+/* LED styles */
+.led {
+    width: 14px;
+    height: 14px;
+    background: url('../led_off.png') no-repeat center center;
+    background-size: contain;
+    border-radius: 50%;
+}
+.led.active {
+    background: url('../led_on.png') no-repeat center center;
+    background-size: contain;
+    box-shadow: 0 0 10px color-mix(in srgb, var(--color-danger) 40%, transparent);
+}

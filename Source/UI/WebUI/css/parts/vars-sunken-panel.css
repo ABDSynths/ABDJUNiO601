@@ -1,0 +1,184 @@
+.sunken-performance-panel {
+    background: color-mix(in srgb, var(--color-bg-base) 45%, transparent) !important;
+    border: 1px solid color-mix(in srgb, var(--color-text-main) 5%, transparent);
+    border-radius: 4px;
+    box-shadow: inset 0 3px 10px color-mix(in srgb, var(--color-bg-base) 70%, transparent);
+    padding: 8px;
+    margin-top: 10px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    justify-content: space-between;
+    position: relative;
+    z-index: 0;
+}
+
+.sunken-performance-panel::before {
+    content: "JUNiO";
+    position: absolute;
+    top: 35%;
+    left: 50%;
+    transform: perspective(300px) rotateX(6deg) translate(-50%, -50%);
+    transform-origin: center center;
+    font-family: 'Microgramma', sans-serif;
+    font-size: 28px;
+    font-weight: 900;
+    color: color-mix(in srgb, var(--color-text-main) 15%, transparent);
+    letter-spacing: 10px;
+    pointer-events: none;
+    z-index: -1;
+    text-transform: uppercase;
+    user-select: none;
+    white-space: nowrap;
+}
+
+.sunken-performance-panel::after {
+    content: attr(data-model-name);
+    position: absolute;
+    bottom: 8px;
+    left: 50%;
+    transform: perspective(300px) rotateX(6deg) translate(-50%, 0);
+    transform-origin: center center;
+    font-family: 'Microgramma', sans-serif;
+    font-size: 13px;
+    font-weight: 700;
+    color: color-mix(in srgb, var(--color-text-main) 15%, transparent);
+    letter-spacing: 4px;
+    pointer-events: none;
+    z-index: -1;
+    text-transform: uppercase;
+    user-select: none;
+    white-space: nowrap;
+}
+
+.perf-tabs {
+    display: flex;
+    gap: 3px;
+    background: color-mix(in srgb, var(--color-bg-base) 30%, transparent);
+    padding: 2px;
+    border-radius: 4px;
+    border: 1px solid var(--color-bg-base);
+    margin-bottom: 8px;
+}
+
+.perf-tabs-carousel {
+    flex: 1;
+    overflow: hidden;
+    position: relative;
+}
+.perf-tabs-scroll {
+    display: flex;
+    gap: 3px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    scroll-behavior: smooth;
+    scroll-snap-type: x mandatory;
+    height: 100%;
+}
+.perf-tabs-scroll::-webkit-scrollbar {
+    display: none;
+}
+
+.perf-tab-btn {
+    flex: 1 0 33.333%;
+    min-width: 0;
+    background: var(--color-panel-bg);
+    border: 1px solid var(--color-bg-base);
+    color: var(--color-text-muted);
+    padding: 12px 1px 4px 1px;
+    font-family: 'Microgramma', sans-serif;
+    font-size: 7.5px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    position: relative;
+    border-radius: 2px;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+    scroll-snap-align: start;
+}
+
+.perf-tab-btn:hover {
+    background: var(--color-panel-bg);
+    color: var(--color-text-muted);
+}
+
+.perf-tab-btn.active {
+    background: var(--juno-blue);
+    color: var(--color-text-main);
+    box-shadow: inset 0 1px 3px color-mix(in srgb, var(--color-text-main) 20%, transparent);
+}
+
+body[data-theme="tr-808"] .perf-tab-nav-btn:active,
+body[data-theme="deepmind"] .perf-tab-nav-btn:active,
+body[data-theme="space-echo"] .perf-tab-nav-btn:active,
+body[data-theme="juno-60"] .perf-tab-nav-btn:active {
+    background: color-mix(in srgb, var(--color-text-main) 12%, transparent);
+}
+
+.perf-tab-nav-btn {
+    flex: none;
+    width: 28px;
+    background: var(--color-panel-bg);
+    border: 1px solid var(--color-bg-base);
+    color: var(--color-text-muted);
+    padding: 4px 2px;
+    font-family: 'Microgramma', sans-serif;
+    font-size: 9px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    position: relative;
+    border-radius: 2px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    user-select: none;
+}
+.perf-tab-nav-btn:hover {
+    background: var(--color-panel-bg);
+    color: var(--color-text-main);
+}
+.perf-tab-nav-btn:active {
+    background: var(--juno-blue);
+    color: var(--color-text-main);
+}
+.perf-tab-nav-btn.hidden {
+    display: none;
+}
+.tab-nav-arrow {
+    font-size: 14px;
+    font-weight: bold;
+    line-height: 1;
+    filter: drop-shadow(0 0 2px color-mix(in srgb, var(--color-text-main) 15%, transparent));
+}
+
+body[data-theme="tr-808"] .perf-tab-nav-btn:active,
+body[data-theme="deepmind"] .perf-tab-nav-btn:active,
+body[data-theme="space-echo"] .perf-tab-nav-btn:active,
+body[data-theme="juno-60"] .perf-tab-nav-btn:active {
+    background: color-mix(in srgb, var(--color-text-main) 12%, transparent);
+}
+
+#tab-btn-voltune {
+    padding-top: 6px;
+    white-space: normal;
+    line-height: 1.3;
+}
+
+.perf-tab-content {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 10px;
+    min-height: 0;
+}
+
+.perf-tab-content.hidden {
+    display: none !important;
+}

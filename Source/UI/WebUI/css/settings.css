@@ -4,22 +4,22 @@
 */
 
 .settings-container {
-    background: linear-gradient(135deg, #1a1a1a 0%, #0d0d0d 100%);
+    background: linear-gradient(135deg, var(--color-bg-base) 0%, var(--color-bg-base) 100%);
     width: 920px; /* Slightly wider for the unified view */
-    border: 2px solid #333;
+    border: 2px solid var(--color-bg-base);
     border-radius: 4px;
     padding: 0; /* Removing fixed padding to handle tab bar */
-    box-shadow: 0 20px 50px rgba(0,0,0,0.8), inset 0 1px 1px rgba(255,255,255,0.05);
+    box-shadow: 0 20px 50px color-mix(in srgb, var(--color-bg-base) 80%, transparent), inset 0 1px 1px color-mix(in srgb, var(--color-text-main) 5%, transparent);
     position: relative;
-    color: #eee;
+    color: var(--color-text-main);
     font-family: 'Inter', sans-serif;
     overflow: hidden;
 }
 
 .settings-tabs {
     display: flex;
-    background: rgba(0,0,0,0.3);
-    border-bottom: 2px solid #222;
+    background: color-mix(in srgb, var(--color-bg-base) 30%, transparent);
+    border-bottom: 2px solid var(--color-bg-base);
     padding: 0 20px;
 }
 
@@ -28,7 +28,7 @@
     background: none;
     border: none;
     border-bottom: 3px solid transparent;
-    color: #666;
+    color: var(--color-text-muted);
     font-family: inherit;
     font-size: 11px;
     font-weight: 700;
@@ -39,13 +39,13 @@
 }
 
 .tab-btn:hover {
-    color: #aaa;
+    color: var(--color-text-muted);
 }
 
 .tab-btn.active {
-    color: #ff3c3c;
-    border-bottom-color: #ff3c3c;
-    background: rgba(255, 60, 60, 0.05);
+    color: var(--color-danger);
+    border-bottom-color: var(--color-danger);
+    background: color-mix(in srgb, var(--color-danger) 5%, transparent);
 }
 
 .settings-inner {
@@ -56,16 +56,16 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    border-bottom: 1px solid #333;
+    border-bottom: 1px solid var(--color-bg-base);
     padding: 20px 30px;
-    background: rgba(255,255,255,0.02);
+    background: color-mix(in srgb, var(--color-text-main) 2%, transparent);
 }
 
 .settings-title {
     font-size: 22px;
     font-weight: 700;
     letter-spacing: 2px;
-    color: #ff3c3c; /* Juno Red */
+    color: var(--color-danger); /* Juno Red */
     text-transform: uppercase;
 }
 
@@ -93,23 +93,23 @@
     gap: 15px;
     margin-bottom: 0px; /* Gap handled by grid */
     padding: 12px;
-    background: rgba(255,255,255,0.02);
-    border: 1px solid rgba(255,255,255,0.05);
+    background: color-mix(in srgb, var(--color-text-main) 2%, transparent);
+    border: 1px solid color-mix(in srgb, var(--color-text-main) 5%, transparent);
     border-radius: 4px;
 }
 
 .setting-row label {
     font-size: 10px;
     font-weight: 700;
-    color: #aaa;
+    color: var(--color-text-muted);
     text-transform: uppercase;
     letter-spacing: 1.2px;
 }
 
 .setting-row select, .setting-row input {
-    background: #111;
-    border: 1px solid #444;
-    color: #fff;
+    background: var(--color-bg-base);
+    border: 1px solid var(--color-panel-border);
+    color: var(--color-text-main);
     padding: 4px;
     font-family: 'Inter', sans-serif;
     font-size: 11px;
@@ -118,7 +118,7 @@
 
 .setting-row input[type="range"] {
     -webkit-appearance: none;
-    background: #333;
+    background: var(--color-bg-base);
     height: 4px;
     border-radius: 2px;
 }
@@ -127,16 +127,16 @@
     -webkit-appearance: none;
     width: 16px;
     height: 16px;
-    background: #ff3c3c;
+    background: var(--color-danger);
     border-radius: 50%;
     cursor: pointer;
-    box-shadow: 0 0 8px rgba(255, 60, 60, 0.4);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--color-danger) 40%, transparent);
 }
 
 .val-lbl {
     font-family: 'Courier New', monospace;
     font-size: 13px;
-    color: #ff8800; /* Amber Gold */
+    color: var(--color-warning); /* Amber Gold */
     text-align: right;
     font-weight: bold;
 }
@@ -156,9 +156,9 @@
 
 /* Microtuning Buttons */
 .tuning-btn {
-    background: #222;
-    border: 1px solid #444;
-    color: #eee;
+    background: var(--color-bg-base);
+    border: 1px solid var(--color-panel-border);
+    color: var(--color-text-main);
     padding: 8px 12px;
     font-size: 10px;
     font-weight: 700;
@@ -175,14 +175,14 @@
 }
 
 .tuning-btn:hover {
-    background: #333;
-    border-color: #ff3c3c;
-    color: #fff;
-    box-shadow: 0 0 8px rgba(255, 60, 60, 0.2);
+    background: var(--color-bg-base);
+    border-color: var(--color-danger);
+    color: var(--color-text-main);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--color-danger) 20%, transparent);
 }
 
 .tuning-btn:active {
-    background: #ff3c3c;
-    color: #fff;
+    background: var(--color-danger);
+    color: var(--color-text-main);
     transform: translateY(1px);
 }

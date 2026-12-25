@@ -1,8 +1,8 @@
 // Source/Synth/JunoADSR.h
 #pragma once
-#include <JuceHeader.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 // ============================================================
 // ADSR Mode Enum

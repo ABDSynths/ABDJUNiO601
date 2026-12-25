@@ -95,3 +95,9 @@ test_logs/
 # Local WebUI dependencies and build output
 node_modules/
 Source/UI/WebUI/dist/
+
+# Build & local tool caches
+build*/
+.codebase-memory/
+*.pyc
+backups/

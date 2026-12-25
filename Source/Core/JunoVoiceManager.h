@@ -2,10 +2,20 @@
 
 #include "../Synth/JunoVoice.h"
 #include "BaseClass/VoiceAllocator.h"
+#include "SynthCore/EngineTypes.h"
 #include "SynthParams.h"
-#include <JuceHeader.h>
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <mutex>
+#include <utility>
+#if !defined(ABD_EMBEDDED_STATIC)
+#include <vector>
+#endif
+
+#ifndef ABDJUNIO601_MAX_VOICES
+#define ABDJUNIO601_MAX_VOICES 16
+#endif
 
 /**
  * JunoVoiceManager
@@ -21,7 +31,20 @@ public:
 
     void prepare(double sampleRate, int maxBlockSize);
 
-    void renderNextBlock(juce::AudioBuffer<float>& buffer, int startSample, int numSamples, const std::vector<float>& lfoBuffer);
+    void renderNextBlock(abd::synth::AudioBlockView buffer, int startSample, int numSamples, const float* lfoData, int lfoSize);
+
+    template <typename AudioBufferLike,
+              typename LfoContainer,
+              typename = decltype(std::declval<AudioBufferLike&>().getArrayOfWritePointers()),
+              typename = decltype(std::declval<AudioBufferLike&>().getNumChannels()),
+              typename = decltype(std::declval<AudioBufferLike&>().getNumSamples())>
+    void renderNextBlock(AudioBufferLike& buffer, int startSample, int numSamples, const LfoContainer& lfoBuffer)
+    {
+        abd::synth::AudioBlockView view(buffer.getArrayOfWritePointers(),
+                                        buffer.getNumChannels(),
+                                        buffer.getNumSamples());
+        renderNextBlock(view, startSample, numSamples, lfoBuffer.data(), static_cast<int>(lfoBuffer.size()));
+    }
 
     void noteOn(int midiChannel, int midiNote, float velocity);
     void noteOff(int midiChannel, int midiNote, float velocity);
@@ -83,7 +106,7 @@ public:
     }
 
 private:
-    static constexpr int MAX_VOICES = 16;
+    static constexpr int MAX_VOICES = ABDJUNIO601_MAX_VOICES;
     std::atomic<int> currentActiveVoices;
 
     ABD::VoiceAllocator<Voice, MAX_VOICES> allocator;
@@ -102,7 +125,7 @@ private:
 
     mutable std::atomic<int> soloVoice{-1}; // [Fidelidad] -1 = all voices, 0-5 = solo specific voice
 
-    juce::CriticalSection lock;
+    std::mutex lock;
     int nextPoly1Index = 0; // [Fidelidad] Authentic Cyclic allocation state
 };
 } // namespace ABD

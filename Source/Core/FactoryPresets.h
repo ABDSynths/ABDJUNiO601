@@ -1,7 +1,8 @@
 #pragma once
-#include <JuceHeader.h>
+#include <cstdint>
 
-struct JunoPatch {
+struct JunoPatch
+{
     const char* name;
     uint8_t lfoRate, lfoDelay, lfoToDCO, pwm, noise, vcfFreq, resonance, envAmount, lfoToVCF, kybdTracking, vcaLevel, attack, decay, sustain, release, subOsc, sw1, sw2;
 };

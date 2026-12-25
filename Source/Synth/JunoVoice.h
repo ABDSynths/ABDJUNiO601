@@ -2,15 +2,22 @@
 
 #include "../Core/BaseClass/LFOGeneric.h"
 #include "../Core/BaseClass/VoiceBase.h"
+#include "../Core/JunoPureUtils.h"
 #include "../Core/SynthParams.h"
 #include "JunoADSR.h"
 #include "JunoDCO.h"
 #include "JunoHPF.h"
 #include "JunoLFO.h"
 #include "JunoVCF.h"
-#include <JuceHeader.h>
+#include "SynthCore/EngineTypes.h"
+#include "SynthCore/LinearSmoother.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdint>
+#if !defined(ABD_EMBEDDED_STATIC)
+#include <vector>
+#endif
 
 class CalibrationSettings; // Forward declaration for DAC table access
 
@@ -41,10 +48,22 @@ public:
      * @param startSample The starting sample index in the buffer.
      * @param numSamples  The number of samples to process.
      */
-    void renderNextBlock(juce::AudioBuffer<float>& buffer, int startSample, int numSamples) override;
+    void renderNextBlock(abd::synth::AudioBlockView buffer, int startSample, int numSamples) override;
+    using VoiceBase::renderNextBlock;
 
     // Setters for dynamic render state (called by VoiceAllocator or Manager)
-    void setLfoBuffer(const std::vector<float>* buffer) { lfoBufferPtr = buffer; }
+    void setLfoBuffer(const float* data, int size) noexcept
+    {
+        lfoBufferPtr  = data;
+        lfoBufferSize = size;
+    }
+#if !defined(ABD_EMBEDDED_STATIC)
+    void setLfoBuffer(const std::vector<float>* buffer) noexcept
+    {
+        lfoBufferPtr  = buffer ? buffer->data() : nullptr;
+        lfoBufferSize = buffer ? static_cast<int>(buffer->size()) : 0;
+    }
+#endif
     void setCrosstalk(float crosstalk) { currentNeighborCrosstalk = crosstalk; }
     void setUnisonCount(int count) { currentUnisonCount = count; }
 
@@ -77,12 +96,12 @@ public:
 private:
     void initVoiceVariance();
     float updatePitch(int numSamples);
-    void renderVoiceCycles(float* voiceData, int numSamples, const std::vector<float>& lfoBuffer, float neighborCrosstalk);
-    void processFinalOutput(juce::AudioBuffer<float>& buffer, int startSample, int numSamples, float* voiceData, int numVoicesInUnison);
+    void renderVoiceCycles(float* voiceData, int numSamples, const float* lfoData, int lfoSize, float neighborCrosstalk);
+    void processFinalOutput(abd::synth::AudioBlockView buffer, int startSample, int numSamples, float* voiceData, int numVoicesInUnison);
 
     // New helper for modular rendering
-    void renderNextBlock(juce::AudioBuffer<float>& buffer, int startSample, int numSamples,
-                         const std::vector<float>& lfoBuffer, float neighborCrosstalk, int numVoicesInUnison);
+    void renderNextBlock(abd::synth::AudioBlockView buffer, int startSample, int numSamples,
+                         const float* lfoData, int lfoSize, float neighborCrosstalk, int numVoicesInUnison);
 
     // Components
     JunoDCO dco;
@@ -91,14 +110,12 @@ private:
 
     JunoVCF filter;
     JunoHPF hpf; // Hardware-accurate HPF (pos 0-3)
-    juce::dsp::IIR::Filter<float> resCompFilter;
-    juce::dsp::IIR::Filter<float> noiseColorFilter;
 
     // Smoothing
-    juce::LinearSmoothedValue<float> smoothedCutoff;
-    juce::LinearSmoothedValue<float> smoothedResonance;
-    juce::LinearSmoothedValue<float> smoothedVCALevel;
-    juce::LinearSmoothedValue<float> smoothedGate;
+    abd::synth::LinearSmoother<float> smoothedCutoff;
+    abd::synth::LinearSmoother<float> smoothedResonance;
+    abd::synth::LinearSmoother<float> smoothedVCALevel;
+    abd::synth::LinearSmoother<float> smoothedGate;
 
     // [Fidelity] Staggered CV update — simulates MCU round-robin DAC multiplexing.
     float mVcfPhase    = 0.0f; // Normalized phase within tick (0.0 to 1.0)
@@ -134,7 +151,7 @@ private:
     bool isGateOn         = false;
     float lastOutputLevel = 0.0f;
     uint8_t lastEnvByte   = 0;
-    juce::Random noiseGen;
+    JunoPure::JunoFastRng noiseGen;
     float lastNoise = 0.0f;
 
     float thermalDrift  = 0.0f; // [Fidelidad] Independent voice heat
@@ -143,17 +160,23 @@ private:
 
     // [Fidelidad] Unison Detune requires index knowledge
     // State from Manager set every block
-    const std::vector<float>* lfoBufferPtr = nullptr;
-    float currentNeighborCrosstalk         = 0.0f;
-    int currentUnisonCount                 = 1;
+    const float* lfoBufferPtr      = nullptr;
+    int lfoBufferSize              = 0;
+    float currentNeighborCrosstalk = 0.0f;
+    int currentUnisonCount         = 1;
 
     int voiceIndex                      = 0;
     const float* tuningTable            = nullptr;
     CalibrationSettings* calibrationPtr = nullptr;
 
     SynthParams params;
-    juce::AudioBuffer<float> tempBuffer;
+#if defined(ABD_EMBEDDED_STATIC)
+    std::array<float, ABD_EMBEDDED_MAX_BLOCK_SIZE> tempBuffer{};
+#else
+    std::vector<float> tempBuffer;
+#endif
     bool stealPending = false;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Voice)
+    Voice(const Voice&)            = delete;
+    Voice& operator=(const Voice&) = delete;
 };

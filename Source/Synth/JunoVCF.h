@@ -1,5 +1,4 @@
 #pragma once
-#include <JuceHeader.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -240,7 +239,7 @@ private:
     {
         float qComp    = 0.379f + 0.087f * k;
         float freqGain = std::pow(std::max(frq, 1e-6f) * (1.f / 0.00445f), -0.10f);
-        freqGain       = juce::jlimit(0.65f, 1.2f, freqGain);
+        freqGain       = std::clamp(freqGain, 0.65f, 1.2f);
         return qComp * freqGain;
     }
 

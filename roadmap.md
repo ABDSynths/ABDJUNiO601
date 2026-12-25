@@ -1282,3 +1282,35 @@ del utillaje (`--fix`, enlaces).
   - Test de robo de voz en 7ª tecla sostenida.
   - Test de asignación correlativa 0..5 en J6/J60 vs alternada en J106.
   - Test de calibración por modelo (DAC bypass y micro-dispersión ~0.35 ms).
+
+---
+
+## Sprint 20: Portabilidad Multi-Plataforma y Desacople de JUCE (`ABDShared T8.2d`, `T8.3`–`T8.5`)
+**Goal**: Desacoplar al 100 % el motor de audio/voces/parámetros de `ABDJUNiO601` respecto a JUCE siguiendo [`GUIA_CREACION_SINTETIZADORES.md §4.9`](file:///d:/desarrollos/ABDSynths/ABDShared/Docs/architecture/GUIA_CREACION_SINTETIZADORES.md) y el plan maestro en [`ABDShared/ROADMAP.md § Bloque 8`](file:///d:/desarrollos/ABDSynths/ABDShared/ROADMAP.md), habilitando el `Sprint 6` (Raspberry Pi) y compilación embebida para M-VAVE FM-1.
+
+- [x] **P20.1 — Desacople de `Source/Core/` y `Source/Synth/` (0 JUCE) (`2026-12-02`):**
+  - Retiradas las dependencias de `juce::*` en `JunoEngine.{h,cpp}`, `JunoVoiceManager.{h,cpp}`, `Core/BaseClass/*` (`VoiceBase.h`, `VoiceAllocator.h`, `ADSRGeneric.h`, `LFOGeneric.h`), `SynthParams.h`, `EngineConfig.h`, `PerformanceState.*`, `JunoLogger.h`, `JunoPureUtils.h` y todo `Source/Synth/*` (`JunoVoice`, `JunoDCO`, `JunoVCF`, `JunoADSR`, `JunoLFO`, `ChorusBBD`, `BBDFilter`, `JunoTapeEcho`), además de `ABDShared/Code/LutDSP/VoiceDispersionModel.h`.
+  - Reemplazados tipos JUCE por primitivas puras de `ABDShared::SynthCore` (`EngineTypes.h`, `LinearSmoother.h` con tolerancia `approximatelyEqual`, `PhaseReal = double` por defecto en Desktop/Pi / `float` con `ABD_EMBEDDED_FLOAT32=1`) y `JunoBiquad2`/`JunoFastRng`/`JunoSimpleFifo` en `Source/Core/JunoPureUtils.h`.
+- [x] **P20.2 — `FlatParamStore`, wrapper fino JUCE y target CMake `abdjunio601_core_pure` (`2026-12-02`):**
+  - Creados `Source/Core/FlatParamStore.h` (84 parámetros), `Source/Core/SynthEngineCore.{h,cpp}`, `Source/Core/CalibrationPureStub.cpp`, `Tests/TestSynthEngineCorePure.cpp` y wrappers SFINAE `AudioBuffer` para llamadores JUCE (`JunoUnitTests`, `ABDSimpleJuno106_Standalone`), definiendo `abdjunio601_core_pure` (0 JUCE) y smoke tests Full (`16`v/`double`) y Embedded (`ABD_EMBEDDED_FLOAT32=1`, `ABD_EMBEDDED_STATIC=1`, `6`v estático, `FX_PROFILE=0`).
+  - Verificado: `CorePureSmokeTest` (`rms=0.255381`, `52448 B`), `CoreEmbeddedTest` (`rms=0.255375`, `38480 B`), `Juno6LocalBank`, `ABDShared_SynthCore_Tests` (`2422/2422`), `406/406` filas de línea base DSP en `JunoUnitTests` (0 fallos DSP; solo 2 fallos preexistentes en `WebUiResourceTests`), `ABDSimpleJuno106_Standalone` compilado y Vitest `6/6`.
+- [ ] **P20.3 — Destinos multi-plataforma (`T8.3`..`T8.5`):**
+  - Prueba de humo **M-VAVE FM-1** (`pi32v2-llvm` + `felucca-bsp`, ideal por su polifonía nativa de 6 voces y BBD chorus), ejecución headless Linux ARM64 en **Raspberry Pi** (Sprint 6) y migración de `wasm/` sobre `abdjunio601_core_pure`.
+
+---
+
+## Sprint 21: Estandarización WebUI Dual-Host, Rack de Efectos SuperSix y Teclado (`ABDShared` + `ABDMCX0X`)
+**Goal**: Converger la WebUI standalone de `ABDJUNiO601` y su versión embebida en `ABDMCX0X` bajo `SYNTH_SUITE_KIT_AND_DUAL_HOST_STANDARD.md` (Zero-Fork), incorporando el rack multi-efecto compartido estilo `ABDEep` en modo SuperSix.
+
+- [x] **P21.1 — Panel embebible `Juno601` y lanzador `FX` con `FxFaceplateModal` (`2026-12-02`):**
+  - Creado `ABDShared/Components/SynthEngines/Juno601/` (`juno601Blocks.js`, `juno601SynthView.js`, `juno601Re201Bridge.js`, `Juno601EnginePanel.js`) y registrado `juno601_synth` en `enginePanelRegistry.js`.
+  - Añadido `start.bat` en raíz, renombrada la pestaña `DELAY` a `FX` con lanzador compacto hacia `FxFaceplateModal` (`space_echo`), corregido `_syncVisual` en `Re201Faceplate.js` y propagado `unitId` / `skin: 'junio'` desde `FxFaceplateModal`.
+- [ ] **P21.2 — Rack de Efectos Multi-Slot para SuperSix (estilo `ABDEep`):**
+  - Evolucionar el lanzador `FX` en modo SuperSix al rack completo de `ABDShared` (`MultiBusFxRack` / 4 slots FX1–FX4, selector de topologías, `INS/SEND/BYP`, `FxTopologyDiagram`, `FxPicker` con catálogo de efectos de `ABDShared` y `FxFaceplateModal`), conectado a `ABDShared/Code/DspEffects`.
+  - Auditar paridad entre `ChorusBBD` (`ABDJUNiO601`) y `ABDShared/Code/DspEffects/JunoBBD.h` (tablas/LUTs y respuesta estéreo) para evitar duplicidades entre motores.
+- [ ] **P21.3 — Selectores de modelo por bloque (Cinta de Carrocero SuperSix) en SSOT:**
+  - Añadir `modelDCO`, `modelHPF`, `modelVCF`, `modelADSR`, `modelChorus`, `modelArp`, `modelPoly`, `modelPorta` y `modelUnison` a `juno601Blocks.js` con visibilidad condicionada al modo SuperSix, proyectados como `painter-tape` en standalone.
+- [ ] **P21.4 — Migración progresiva del frontal standalone (`ABDJUNiO601`):**
+  - Sustituir barra superior por `SynthNavBar`, escalado por `FitStage`, LCD por `mountUniversalLcd`, teclado `ui-keyboard.js` por `@abdsynths/midi-keyb` (corrigiendo el desborde inferior derecho), módulos `LFO..CHORUS` por `Juno601SynthView` (`skin: 'junio'`) y modales heredadas por `WebFrame v2` + `ABDBankManager`.
+- [ ] **P21.5 — Integración completa en `ABDMCX0X`:**
+  - Envolver `abdjunio601_core_pure` (`SynthEngineCore`) en `Juno601SoundEngine` (`ISoundEngine`) dentro de `ABDShared/Code/SynthEngines/` y dar de alta `juno601_synth` en el catálogo C++ y `McxEngineCatalogDefaults.ts` de `ABDMCX0X`.

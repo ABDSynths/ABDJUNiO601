@@ -1,5 +1,7 @@
 #pragma once
 #include "CalibrationParam.h"
+#include "CalibrationProfileResult.h"
+#include "CalibrationTableSeqlock.h"
 #include <LutDSP/VoiceDispersionModel.h>
 #include <array>
 #include <atomic>
@@ -7,58 +9,8 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
-
-namespace juce
-{
-class DynamicObject;
-}
-
-namespace Cal
-{
-/** Diagnostico de la importacion de un perfil. `code` distingue el motivo para
-    que la UI no tenga que adivinar con un bool; `table` es la clave de
-    `_tables` afectada ("dacHz", "vcaGain", "lfoSpeed", "lfoRamp",
-    "subLevel") e `index` la posicion del valor rechazado (-1 si el fallo no
-    senala un valor concreto). */
-struct ProfileImportResult
-{
-    enum class Code
-    {
-        ok,
-        fileNotFound,
-        invalidJson,
-        modelMismatch,
-        invalidTable,
-        valueOutOfRange,
-        saveFailed
-    };
-
-    Code code = Code::ok;
-    std::string table;
-    int index = -1;
-    std::string detail;
-
-    bool ok() const { return code == Code::ok; }
-};
-
-/** Identificador estable del codigo, para logs y para el JSON que ve la UI. */
-inline const char* toString(ProfileImportResult::Code code)
-{
-    switch (code)
-    {
-        case ProfileImportResult::Code::ok:              return "ok";
-        case ProfileImportResult::Code::fileNotFound:    return "file_not_found";
-        case ProfileImportResult::Code::invalidJson:     return "invalid_json";
-        case ProfileImportResult::Code::modelMismatch:   return "model_mismatch";
-        case ProfileImportResult::Code::invalidTable:    return "invalid_table";
-        case ProfileImportResult::Code::valueOutOfRange: return "value_out_of_range";
-        case ProfileImportResult::Code::saveFailed:      return "save_failed";
-    }
-
-    return "unknown";
-}
-} // namespace Cal
 
 class CalibrationSettings
 {
@@ -68,7 +20,8 @@ public:
     explicit CalibrationSettings(bool loadUserConfig = true, bool persistOnDestroy = true);
     virtual ~CalibrationSettings();
 
-    float getValue(const std::string& id) const;
+    float getValue(std::string_view id) const;
+    float getValue(const char* id) const { return getValue(std::string_view(id ? id : "")); }
     float getValueForModel(const std::string& id, int model) const;
     void setValue(const std::string& id, float value, bool notify = true);
 
@@ -206,20 +159,7 @@ protected:
     int profileWriteCount = 0;
 
 private:
-    /** Secuencia de publicacion de una tabla de calibracion (patron seqlock).
-        El hilo de mensajes es el unico que escribe estas tablas: invalida la
-        secuencia, copia valores y flag, y la vuelve a publicar. Los getters que
-        usa el hilo de audio leen entre las dos marcas, asi que nunca ven media
-        tabla nueva mezclada con media vieja (ni un import a medio copiar). */
-    struct TableSequence
-    {
-        std::atomic<unsigned> ticket { 0 };
-
-        void beginWrite() noexcept { ticket.fetch_add(1, std::memory_order_acq_rel); }
-        void endWrite() noexcept { ticket.fetch_add(1, std::memory_order_release); }
-        unsigned load() const noexcept { return ticket.load(std::memory_order_acquire); }
-        static bool isValid(unsigned value) noexcept { return (value & 1u) == 0u; }
-    };
+    using TableSequence = Cal::TableSequence;
 
     TableSequence dacTableSequence;
     TableSequence vcaTableSequence;
@@ -227,67 +167,30 @@ private:
     TableSequence lfoRampTableSequence;
     TableSequence subLevelTableSequence;
 
-    /** Publica la tabla y su flag de activacion juntos: cualquier lector ve la
-        tabla anterior completa o la nueva completa. */
     template <typename T, std::size_t N>
     static void publishTable(TableSequence& sequence, std::array<T, N>& table, bool& active,
                              const std::array<T, N>& values, bool isActive)
     {
-        sequence.beginWrite();
-        table  = values;
-        active = isActive;
-        sequence.endWrite();
+        Cal::publishTable(sequence, table, active, values, isActive);
     }
 
-    /** Cambia solo el flag, dentro de la misma secuencia. */
     static void publishActive(TableSequence& sequence, bool& active, bool isActive) noexcept
     {
-        sequence.beginWrite();
-        active = isActive;
-        sequence.endWrite();
+        Cal::publishActive(sequence, active, isActive);
     }
 
-    /** Aplica una tabla de `_tables`: ausente no toca nada, desactivada apaga
-        la tabla y activada sustituye sus valores. */
     template <typename T, std::size_t N>
     static void applyTable(TableSequence& sequence, std::array<T, N>& table, bool& active,
                            const std::array<T, N>& staged, bool present, bool enabled)
     {
-        if (! present)
-            return;
-
-        if (enabled)
-            publishTable(sequence, table, active, staged, true);
-        else
-            publishActive(sequence, active, false);
+        Cal::applyTable(sequence, table, active, staged, present, enabled);
     }
 
-    /** Lee un valor de una tabla publicada: el de la tabla si esta activa, el de
-        `factory` si no, pero solo si la secuencia no cambio durante la lectura.
-        Si un import esta en curso y no acaba en unos pocos intentos, cae a
-        `factory` (un estado valido) en vez de dejar el hilo de audio esperando. */
     template <typename T, std::size_t N, typename Factory>
     static T readPublished(const TableSequence& sequence, const std::array<T, N>& table,
                            const bool& active, std::size_t index, Factory&& factory)
     {
-        // Un import mantiene la secuencia invalida solo durante la copia de la
-        // tabla (16 KB en la DAC), asi que en la practica basta un reintento.
-        // El limite evita que el hilo de audio espere para siempre si el hilo
-        // de mensajes queda desalojado a mitad de la publicacion.
-        constexpr int kAttempts = 1024;
-
-        for (int attempt = 0; attempt < kAttempts; ++attempt)
-        {
-            const unsigned before = sequence.load();
-            if (! TableSequence::isValid(before))
-                continue;
-
-            const T value = active ? table[index] : static_cast<T>(factory());
-            if (sequence.load() == before)
-                return value;
-        }
-
-        return static_cast<T>(factory());
+        return Cal::readPublished(sequence, table, active, index, std::forward<Factory>(factory));
     }
 
     /** Aplica las tablas leidas de `_tables`. `resetAbsent` distingue la carga
@@ -329,18 +232,6 @@ private:
         usuario tenia. Devuelve true si el texto ilegible sigue ocupando la ruta
         (solo se pudo copiar, o no se pudo apartar). */
     bool quarantineUnreadableProfile(const std::string& path);
-
-    /** Aplica al estado un perfil ya parseado (parametros, herencia v4, tablas
-        y `_strings`) sin guardar. Devuelve true si hubo migracion o herencia
-        que deja el perfil en la version actual. */
-    bool applyProfileObject(const juce::DynamicObject& obj, int fileVersion, bool notify);
-
-    /** Escribe en `obj` los valores actuales de los parametros. */
-    void writeActiveParamValues(juce::DynamicObject& obj) const;
-
-    /** Escribe el bloque `_tables` en `obj`, conservando los campos
-        desconocidos que ya traiga. No lo crea si no hay tablas activas. */
-    void writeActiveTablesBlock(juce::DynamicObject& obj) const;
 
     /** Intenta cargar en memoria `<perfil>.bak` cuando el principal es
         ilegible. Ese backup es la copia del ultimo perfil valido que mantienen

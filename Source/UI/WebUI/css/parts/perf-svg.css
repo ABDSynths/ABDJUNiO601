@@ -1,0 +1,64 @@
+.svg-sync-hidden {
+    opacity: 0;
+    transition: opacity 0.3s ease;
+}
+#svg-sync-indicator.svg-sync-visible {
+    opacity: 1;
+    fill: var(--juno-orange);
+    text-shadow: 0 0 4px color-mix(in srgb, var(--color-warning) 40%, transparent);
+}
+.delay-running #svg-sync-indicator.svg-sync-visible {
+    fill: var(--color-warning);
+    animation: svg-indicator-pulse 2s ease-in-out infinite;
+}
+.delay-stopped #svg-sync-indicator.svg-sync-visible {
+    animation: none;
+}
+@keyframes svg-indicator-pulse {
+    0%, 100% { opacity: 0.85; }
+    50% { opacity: 1; }
+}
+.svg-bpm-hidden {
+    opacity: 0;
+    transition: opacity 0.3s ease;
+}
+#svg-bpm-indicator.svg-bpm-visible {
+    opacity: 1;
+    fill: var(--color-text-muted);
+}
+.delay-running #svg-bpm-indicator.svg-bpm-visible {
+    fill: var(--color-text-muted);
+}
+#head-h1.head-active,
+#head-h2.head-active,
+#head-h3.head-active {
+    fill: var(--color-warning);
+    stroke: var(--color-warning);
+    filter: drop-shadow(0 0 3px color-mix(in srgb, var(--color-warning) 60%, transparent));
+}
+.delay-running #head-h1.head-active,
+.delay-running #head-h2.head-active,
+.delay-running #head-h3.head-active {
+    fill: var(--color-warning);
+    stroke: var(--color-warning);
+    filter: drop-shadow(0 0 5px color-mix(in srgb, var(--color-warning) 80%, transparent));
+}
+#svg-peak-led.peak-led-off {
+    opacity: 0.25;
+    filter: grayscale(1);
+    transition: opacity 0.15s ease;
+}
+#svg-peak-led.peak-led-on {
+    opacity: 1;
+    filter: none;
+}
+#svg-peak-led.peak-led-active {
+    filter: brightness(1.5) drop-shadow(0 0 6px color-mix(in srgb, var(--color-danger) 80%, transparent));
+    opacity: 1;
+}
+.delay-running #svg-peak-led.peak-led-on {
+    filter: drop-shadow(0 0 4px color-mix(in srgb, var(--color-danger) 40%, transparent));
+}
+.delay-running #svg-peak-led.peak-led-active {
+    filter: brightness(1.8) drop-shadow(0 0 8px color-mix(in srgb, var(--color-danger) 100%, transparent));
+}

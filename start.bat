@@ -4,13 +4,13 @@ REM ============================================================
 REM start.bat -- Servidor de desarrollo local para ABDJUNiO601 WebUI
 REM (ABDJUNiO601 -- Standalone)
 REM
-REM Uso: start.bat           (abre navegador por defecto en http://localhost:5173)
-REM      start.bat nobrowser (solo levanta Vite en http://localhost:5173)
+REM Uso: start.bat           (abre navegador por defecto en http://localhost:5324)
+REM      start.bat nobrowser (solo levanta Vite en http://localhost:5324)
 REM ============================================================
 
 cd /d "%~dp0"
 
-set "PORT=5173"
+set "PORT=5324"
 set "URL=http://localhost:%PORT%"
 set "NO_BROWSER=0"
 for %%A in (%*) do (

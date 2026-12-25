@@ -1,0 +1,35 @@
+/* Browser layout structure */
+.browser-container {
+    width: 90%;
+    height: 85%;
+    max-width: 1440px;
+    background: var(--browser-bg);
+    border: 1px solid var(--color-bg-base);
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 20px 50px color-mix(in srgb, var(--color-bg-base) 80%, transparent);
+    overflow: hidden;
+    backdrop-filter: blur(20px);
+}
+.browser-header {
+    padding: 20px;
+    background: color-mix(in srgb, var(--color-bg-base) 30%, transparent);
+    border-bottom: 1px solid var(--border-dim);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+.browser-title-zone {
+    display: flex;
+    align-items: center;
+    gap: 30px;
+}
+.browser-title {
+    font-family: 'Outfit', sans-serif;
+    font-weight: 700;
+    font-size: 18px;
+    letter-spacing: 2px;
+    color: var(--color-text-main);
+    text-shadow: 0 0 10px color-mix(in srgb, var(--color-danger) 40%, transparent);
+}

@@ -1,5 +1,6 @@
 #pragma once
-#include <JuceHeader.h>
+#include "JunoPureUtils.h"
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <vector>
@@ -20,10 +21,10 @@ struct PerformanceState
     void updateParams(const struct SynthParams& p);
 
     // 0 = Normal, 1 = SOS (sostenuto), 2 = Toggle
-    void setMode(int m) { mode.store(juce::jlimit(0, 2, m)); }
+    void setMode(int m) { mode.store(std::clamp(m, 0, 2)); }
     int getMode() const { return mode.load(); }
 
-    juce::AbstractFifo noteOffFifo;
+    JunoPure::JunoSimpleFifo noteOffFifo;
     std::array<int, 256> noteOffBuffer;
 
     bool isLegatoActive() const { return noteOffFifo.getNumReady() > 0; }

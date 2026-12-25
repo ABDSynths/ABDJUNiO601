@@ -105,6 +105,6 @@ void PerformanceState::flushSustain(JunoVoiceManager& vm)
 void PerformanceState::updateParams(const SynthParams& p)
 {
     // El modo se aplica desde JunoEngine::updateParams (aqui no hay definicion completa).
-    juce::ignoreUnused(p);
+    (void)p;
 }
 } // namespace ABD

@@ -1,0 +1,149 @@
+/* Service form elements */
+#service-params-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding-bottom: 20px;
+}
+.service-cat-header {
+    grid-column: 1 / -1;
+    font-size: 10px;
+    color: var(--color-warning);
+    background: color-mix(in srgb, var(--color-warning) 10%, transparent);
+    padding: 6px 10px;
+    margin-top: 15px;
+    margin-bottom: 8px;
+    border-radius: 2px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+.service-param-empty {
+    grid-column: 1 / -1;
+    font-size: 9px;
+    color: var(--color-panel-border);
+    font-style: italic;
+    padding-left: 10px;
+    margin-bottom: 10px;
+}
+.service-param-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 15px;
+    width: 100%;
+}
+.service-param-row {
+    background: color-mix(in srgb, var(--color-text-main) 2%, transparent);
+    border: 1px solid color-mix(in srgb, var(--color-text-main) 5%, transparent);
+    border-radius: 4px;
+    padding: 12px;
+    margin-bottom: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.service-param-info {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 5px;
+}
+.service-param-values {
+    display: flex;
+    gap: 15px;
+    align-items: baseline;
+}
+.service-param-default {
+    font-size: 11px;
+    color: var(--color-text-muted);
+    font-family: inherit;
+    letter-spacing: 0.5px;
+}
+.service-param-label {
+    font-size: 13px;
+    font-weight: bold;
+    color: var(--color-text-muted);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+.service-param-value {
+    font-family: 'Courier New', monospace;
+    font-size: 13px;
+    color: var(--color-warning);
+    font-weight: bold;
+}
+.service-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    background: var(--color-bg-base);
+    height: 6px;
+    border-radius: 3px;
+    cursor: pointer;
+    border: 1px solid var(--color-bg-base);
+    box-shadow: inset 0 1px 3px color-mix(in srgb, var(--color-bg-base) 50%, transparent);
+    margin: 10px 0;
+}
+.service-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 24px;
+    height: 14px;
+    background: var(--color-danger);
+    border: 1px solid var(--color-danger);
+    border-radius: 2px;
+    box-shadow: 0 2px 4px color-mix(in srgb, var(--color-bg-base) 80%, transparent), inset 0 1px 0 color-mix(in srgb, var(--color-text-main) 30%, transparent);
+    cursor: ew-resize;
+}
+.service-slider:hover::-webkit-slider-thumb {
+    background: var(--color-danger);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--color-danger) 60%, transparent);
+}
+.service-slider:active::-webkit-slider-thumb {
+    background: var(--color-danger);
+}
+.service-slider-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.service-reset-btn {
+    background: color-mix(in srgb, var(--color-text-main) 5%, transparent);
+    border: 1px solid color-mix(in srgb, var(--color-text-main) 10%, transparent);
+    color: var(--color-text-muted);
+    cursor: pointer;
+    border-radius: 3px;
+    font-family: inherit;
+    transition: all 0.2s;
+    outline: none;
+    text-transform: uppercase;
+}
+.service-reset-btn:hover {
+    background: color-mix(in srgb, var(--color-text-main) 15%, transparent);
+    color: var(--color-text-main);
+    border-color: var(--color-danger);
+}
+.param-reset {
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    line-height: 1;
+}
+.cat-reset {
+    padding: 4px 10px;
+    font-weight: bold;
+    font-size: 8px;
+    letter-spacing: 0.5px;
+    background: color-mix(in srgb, var(--color-text-main) 3%, transparent);
+    color: var(--color-text-muted);
+}
+.cat-reset:hover {
+    color: var(--color-warning);
+    border-color: var(--color-warning);
+}

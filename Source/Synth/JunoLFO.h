@@ -1,11 +1,11 @@
 // Source/Synth/JunoLFO.h
 #pragma once
 
-#include <JuceHeader.h>
-
 #include "../Core/JunoConstants.h"
 #include "JunoLfoProfile.h"
 #include "SynthCore/LfoAnalog.h"
+#include <algorithm>
+#include <cstdint>
 
 /**
  * JunoLFO - Per-voice LFO delay ramp handler
@@ -31,7 +31,7 @@ public:
     /** Recorrido global del mando de delay; en el 6/60 la ley RC vive en JunoLfoProfile. */
     void setDelayMax(float seconds)
     {
-        delayMaxSeconds = juce::jlimit(0.001f, 10.0f, seconds);
+        delayMaxSeconds = std::clamp(seconds, 0.001f, 10.0f);
     }
     void setCalibrationSettings(CalibrationSettings* c) { cal = c; }
 

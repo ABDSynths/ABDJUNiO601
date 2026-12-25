@@ -1,0 +1,64 @@
+#top-bar {
+    height: 26px;
+    background: var(--color-bg-base);
+    border-bottom: 2px solid var(--black);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 15px;
+    font-size: 11px;
+}
+.menu-nav {
+    display: flex;
+    gap: 20px;
+}
+.menu-item {
+    position: relative;
+    cursor: pointer;
+    color: var(--color-text-muted);
+    padding: 4px 0;
+}
+.menu-item:hover {
+    color: var(--white);
+}
+.dropdown {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    background: var(--color-bg-base);
+    border: 1px solid var(--color-panel-border);
+    width: 180px;
+    display: none;
+    flex-direction: column;
+    z-index: 1000;
+    box-shadow: 0 10px 30px color-mix(in srgb, var(--color-bg-base) 50%, transparent);
+}
+.dropdown li {
+    padding: 8px 12px;
+    list-style: none;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+.dropdown li:hover {
+    background: var(--juno-blue);
+    color: var(--white);
+}
+.check-mark {
+    display: none;
+    color: var(--juno-blue);
+    font-weight: bold;
+    margin-left: 10px;
+}
+.dropdown li:hover .check-mark {
+    color: var(--white);
+}
+.checked .check-mark {
+    display: inline;
+}
+.divider {
+    height: 1px;
+    background: var(--color-panel-border);
+    margin: 4px 0;
+    pointer-events: none;
+}

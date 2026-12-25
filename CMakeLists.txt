@@ -12,3 +12,10 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # La definición del target vive en dry/CMakeLists.txt.
 # ============================================================
 include("${CMAKE_CURRENT_LIST_DIR}/dry/CMakeLists.txt")
+
+add_executable(ABDJUNiO601_DrySmoke
+    "${CMAKE_CURRENT_LIST_DIR}/Tests/ABDJUNiO601_DrySmoke.cpp"
+)
+target_link_libraries(ABDJUNiO601_DrySmoke PRIVATE abdjunio601_engine)
+enable_testing()
+add_test(NAME ABDJUNiO601_DrySmoke COMMAND ABDJUNiO601_DrySmoke)

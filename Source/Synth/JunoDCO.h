@@ -2,8 +2,12 @@
 #pragma once
 
 #include "../Core/CalibrationSettings.h"
+#include "../Core/JunoPureUtils.h"
 #include "../Core/PwmModelRules.h"
-#include <JuceHeader.h>
+#include "SynthCore/EngineTypes.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
 
 /**
  * JunoDCO - Complete Authentic Juno-106 Digitally Controlled Oscillator
@@ -114,11 +118,10 @@ private:
     float mSwitchRamp        = 0.0001f;
 
     float globalDriftPhase = 0.0f; // [Fix] Thread-safe per-instance drift phase
-    // JUCE Components
-    juce::Random noiseGen;
+    JunoPure::JunoFastRng noiseGen;
 
     // Manual oscillators
-    double pulsePhase = 0.0;
+    abd::synth::PhaseReal pulsePhase = 0;
 
     // Spec
     double sampleRate   = 44100.0;
@@ -171,12 +174,11 @@ private:
 
     // Sub-osc flip-flop (authentic)
     bool subFlipFlop = false;
-    // JUCE DSP
-    juce::dsp::IIR::Filter<float> noiseFilter;
-    // noiseGen removed (duplicate)
+    JunoPure::JunoBiquad2 noiseFilter;
 
     // Helpers
     void updateRangeMultiplier();
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(JunoDCO)
+    JunoDCO(const JunoDCO&)            = delete;
+    JunoDCO& operator=(const JunoDCO&) = delete;
 };
