@@ -1,0 +1,8 @@
+{
+  "schema": "abd.wasmBuildMeta.v1",
+  "productId": "abdjunio601",
+  "wasmFile": "Source/UI/WebUI/wasm/abdjunio601_wasm.wasm",
+  "wasmSha256": "37cd5596b5568a83717d099775340ac75a335d076c7c7aae38e17ef8caddc037",
+  "dspSourcesSha256": "eb47e65d539dc46016719e456447e101babcb9508e18f9cb3f41fb54bc37bc1d",
+  "sharedCommit": "9b622e11"
+}
