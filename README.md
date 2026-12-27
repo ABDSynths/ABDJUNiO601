@@ -1,6 +1,6 @@
 # ABD JUNiO Super SIX
 
-A high-fidelity unified hybrid emulation of the classic Roland Juno series (Juno-6, Juno-60, and Juno-106), built using the JUCE 8 framework. **Super SIX** represents the new era of the emulator, combining the distinct analog behaviors, components, and characteristics of all three vintage models into a single modular and conmutable synthesizer engine.
+A high-fidelity unified hybrid emulation of the classic Roland Juno series (Juno-6, Juno-60, and Juno-106), built in **C++20 (`0 % JUCE` via `ABDShared::PluginWrapper`: CLAP, VST3, AUv2, VST2, Standalone & WASM)**. **Super SIX** represents the new era of the emulator, combining the distinct analog behaviors, components, and characteristics of all three vintage models into a single modular and conmutable synthesizer engine.
 
 ---
 

@@ -1,5 +1,10 @@
 # Build & Artifacts
 logs/
+CMake/*.dll
+CMake/Client/
+CMake/es/
+CMake/runtimes/
+_deprecated/WebUI_divergent/node_modules/
 /WebUI/
 build/
 Builds/
