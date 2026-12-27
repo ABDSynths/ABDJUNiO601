@@ -106,3 +106,8 @@ build*/
 .codebase-memory/
 *.pyc
 backups/
+
+# Local scratch notes & unrelated Go prototype
+brainstorm.md
+chat_log.md
+go/

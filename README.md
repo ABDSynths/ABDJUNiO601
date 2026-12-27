@@ -45,7 +45,7 @@ The user interface features a custom 3-digit vintage LED display (`JunoLCD`) sup
 ---
 
 ## Technical Specifications
-*   **Framework**: JUCE 8 (Compatible with JUCE 7.x)
+*   **Framework**: C++20 Zero-JUCE via `ABDShared::PluginWrapper` (CLAP, VST3, AUv2, VST2, Standalone & WASM)
 *   **Audio Core**: 6-voice polyphonic engine built on the `ABD-SynthEngine` platform.
 *   **SysEx Protocol**: Authentic Roland SysEx command implementation (IPR/APR support with correct SW1/SW2 bitmappings).
 *   **Build Target**: Toggle compiler configurations via `JUNO_TARGET_MODEL` in `Source/Core/JunoModelConfig.h`:
@@ -86,7 +86,7 @@ WAV File → Load & Mix → Pre-process → Upsample → Leader Detection → FS
 ```
 
 #### Stage 1: Audio Loading (`decodeWavFile`)
-- Reads WAV via JUCE's `AudioFormatManager` (supports WAV, AIFF, FLAC)
+- Reads PCM WAV via `TapeTools/JunoTapeWavReader.h` (pure C++20, 0 % JUCE)
 - Handles 8/16/24/32-bit sample formats
 - Supports stereo and mono files
 
@@ -96,19 +96,8 @@ WAV File → Load & Mix → Pre-process → Upsample → Leader Detection → FS
 - **Normalization**: Scales to unity peak amplitude
 
 #### Stage 3: Upsampling to 44100 Hz
-```cpp
-// Source/Core/JunoTapeDecoder.h ~ line 407
-if (reader->sampleRate < 43900.0 && reader->sampleRate > 0.0) {
-    constexpr double kTargetSr = 44100.0;
-    int upsampledLen = (int)((double)numSamples * kTargetSr / reader->sampleRate + 0.5);
-    
-    juce::LagrangeInterpolator interpolator;
-    double ratio = reader->sampleRate / kTargetSr;
-    interpolator.process(ratio, samples, upsampledData, upsampledLen);
-}
-```
+- Implemented in `TapeTools/JunoTapeDecoder.h` (`sr < 43900 Hz` -> `44100 Hz`) using pure C++20 polynomial Lagrange interpolation (order 5, zero external dependencies).
 - **Why**: Many tape recordings are stored at 22050 Hz (downsampled from 44100 Hz originals). At 44100 Hz, the Goertzel filter bandwidth is tighter (better frequency discrimination) and there are more samples per bit (~74 vs ~37 at 1200 baud).
-- **Method**: Lagrange interpolation (order 5) via `juce::LagrangeInterpolator` — excellent quality for FSK signals without the ringing artifacts of FFT-based resampling.
 - **Guard**: Only upsamples when `sr < 43900 Hz`. Files already at 44100 Hz or higher pass through unchanged.
 
 #### Stage 4: Format Detection (`detectFormatFromLeaderTone`)
@@ -448,8 +437,7 @@ run_j106_tests.bat --only=ADSR
 
 En `ABDShared_SynthCore_Tests` el nombre comparado es el de la función de prueba
 (`testEnvelopeAnalogCurves`, `testEnvelopeAnalogPhases`); en `JunoUnitTests` es el
-nombre registrado de la **clase** de pruebas (el `juce::UnitTest`, lo que devuelve
-`getName()`), no el de cada `beginTest` de dentro. Los `beginTest` son casos de
+nombre registrado de la **clase** de pruebas (nota histórica de la suite legada `JunoUnitTests`, reemplazada tras ADR-010 por `ABDJUNiO601_DrySmoke` / `CTest`), no el de cada `beginTest` de dentro. Los `beginTest` son casos de
 esa clase y se ejecutan todos juntos: filtrar por el texto visible de uno de
 ellos no casa con ninguna clase registrada y devuelve 2 sin ejecutar nada.
 
