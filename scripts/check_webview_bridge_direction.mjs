@@ -21,6 +21,7 @@
  *        si el canal va en la dirección equivocada o si un emisor no está declarado)
  */
 
+import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,7 +29,11 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..');
 
-const runnerPath = path.resolve(here, '../../ABDSharedCode/WebView2Bridge/testing/runGuard.mjs');
+const runnerCandidates = [
+  path.resolve(here, '../../ABDShared/Packages/WebView2Bridge/testing/runGuard.mjs'),
+  path.resolve(here, '../../ABDSharedCode/WebView2Bridge/testing/runGuard.mjs'),
+];
+const runnerPath = runnerCandidates.find((p) => fs.existsSync(p)) ?? runnerCandidates[0];
 
 /** Ficheros del proyecto que emiten del C++ hacia el WebUI. */
 const EMITTERS = ['UI/WebView/WebViewEditor.cpp'];
