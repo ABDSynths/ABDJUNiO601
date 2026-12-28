@@ -1,4 +1,7 @@
 #pragma once
+// Regla c (O1): Divergencia intencionada respecto a DspCore/DspJunoVCF.h.
+// Acopla directamente la tabla DAC de 14 bits de la ROM 8051/uPD7811G (DacHzTable.h)
+// y los trimpots por voz (CalibrationSettings.h), verificada por Tests/fixtures/audio_baseline.json.
 #include <algorithm>
 #include <array>
 #include <cmath>

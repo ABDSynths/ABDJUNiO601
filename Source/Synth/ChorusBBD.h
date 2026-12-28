@@ -1,4 +1,7 @@
 #pragma once
+// Regla c (O1): Divergencia intencionada respecto a DspEffects/JunoBBD.h.
+// Preserva aritmetica libm, trimpots (calFilterCutoff), clicks de reloj y zumbido 60 Hz
+// validados muestra a muestra contra ChorusBBDFrozen.h y Tests/fixtures/audio_baseline.json.
 #include "../Core/JunoConstants.h"
 #include "../Core/JunoPureUtils.h"
 #include "ChorusBBDLine.h"

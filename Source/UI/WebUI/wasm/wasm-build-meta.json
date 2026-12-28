@@ -3,6 +3,6 @@
   "productId": "abdjunio601",
   "wasmFile": "Source/UI/WebUI/wasm/abdjunio601_wasm.wasm",
   "wasmSha256": "37cd5596b5568a83717d099775340ac75a335d076c7c7aae38e17ef8caddc037",
-  "dspSourcesSha256": "95f6c4d454171c9a0f23c98f0799597e403f9751daa96f41b736080d978ec9ac",
-  "sharedCommit": "0a059c13"
+  "dspSourcesSha256": "9f547bd3d776f9f45efeb894bef981cf09c22772e8825f784e67658d14314a5c",
+  "sharedCommit": "7f1a81fd"
 }
