@@ -18,8 +18,8 @@ export function getJunioAboutDialog() {
       description: 'Emulación de precisión del sintetizador polifónico DCO/VCF con chorus BBD estereofónico y modo híbrido Super Six.',
       version: '1.3.0',
       buildNumber: 100,
-      repo: 'ajabadia/ABDJUNiO601',
-      manualUrl: 'https://github.com/ajabadia/ABDJUNiO601#readme',
+      repo: 'ABDSynths/ABDJUNiO601',
+      manualUrl: 'https://github.com/ABDSynths/ABDJUNiO601#readme',
     });
   }
   return _aboutInstance;
